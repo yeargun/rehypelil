@@ -1,0 +1,498 @@
+import { isUndef, isNullish, NULL, setIndex } from "../../unified/host.lil";
+import {
+  NS_HTML,
+  NS_MATHML,
+  NS_SVG,
+  TAG_UNKNOWN,
+  TAG_APPLET,
+  TAG_BODY,
+  TAG_BUTTON,
+  TAG_CAPTION,
+  TAG_COLGROUP,
+  TAG_DD,
+  TAG_DT,
+  TAG_HTML,
+  TAG_LI,
+  TAG_MARQUEE,
+  TAG_OBJECT,
+  TAG_OL,
+  TAG_OPTGROUP,
+  TAG_OPTION,
+  TAG_P,
+  TAG_RB,
+  TAG_RP,
+  TAG_RT,
+  TAG_RTC,
+  TAG_TABLE,
+  TAG_TBODY,
+  TAG_TD,
+  TAG_TEMPLATE,
+  TAG_TFOOT,
+  TAG_TH,
+  TAG_THEAD,
+  TAG_TR,
+  TAG_UL,
+  TAG_ANNOTATION_XML,
+  TAG_MI,
+  TAG_MN,
+  TAG_MO,
+  TAG_MS,
+  TAG_MTEXT,
+  TAG_DESC,
+  TAG_FOREIGN_OBJECT,
+  TAG_TITLE,
+  isNumberedHeader
+} from "../common/html.lil";
+import { getNamespaceURI, getTemplateContent } from "../tree/default.lil";
+
+bool[] implicitEnd = [];
+bool[] implicitEndThorough = [];
+bool[] scopeHtml = [];
+bool[] scopeHtmlList = [];
+bool[] scopeHtmlButton = [];
+bool[] scopeMath = [];
+bool[] scopeSvg = [];
+bool[] tableRowCtx = [];
+bool[] tableBodyCtx = [];
+bool[] tableCtx = [];
+bool[] tableCells = [];
+
+void growSet(bool[] table, int id) {
+  while (table.length <= id) {
+    table.push(false);
+  }
+}
+
+void markSet(bool[] table, int id) {
+  growSet(table, id);
+  table[id] = true;
+}
+
+bool setHas(bool[] table, int id) {
+  if (id < 0 || id >= table.length) {
+    return false;
+  }
+  return table[id];
+}
+
+void initStackSets() {
+  markSet(implicitEnd, TAG_DD);
+  markSet(implicitEnd, TAG_DT);
+  markSet(implicitEnd, TAG_LI);
+  markSet(implicitEnd, TAG_OPTGROUP);
+  markSet(implicitEnd, TAG_OPTION);
+  markSet(implicitEnd, TAG_P);
+  markSet(implicitEnd, TAG_RB);
+  markSet(implicitEnd, TAG_RP);
+  markSet(implicitEnd, TAG_RT);
+  markSet(implicitEnd, TAG_RTC);
+  int i = 0;
+  while (i < implicitEnd.length) {
+    if (implicitEnd[i]) {
+      markSet(implicitEndThorough, i);
+    }
+    i = i + 1;
+  }
+  markSet(implicitEndThorough, TAG_CAPTION);
+  markSet(implicitEndThorough, TAG_COLGROUP);
+  markSet(implicitEndThorough, TAG_TBODY);
+  markSet(implicitEndThorough, TAG_TD);
+  markSet(implicitEndThorough, TAG_TFOOT);
+  markSet(implicitEndThorough, TAG_TH);
+  markSet(implicitEndThorough, TAG_THEAD);
+  markSet(implicitEndThorough, TAG_TR);
+  markSet(scopeHtml, TAG_APPLET);
+  markSet(scopeHtml, TAG_CAPTION);
+  markSet(scopeHtml, TAG_HTML);
+  markSet(scopeHtml, TAG_MARQUEE);
+  markSet(scopeHtml, TAG_OBJECT);
+  markSet(scopeHtml, TAG_TABLE);
+  markSet(scopeHtml, TAG_TD);
+  markSet(scopeHtml, TAG_TEMPLATE);
+  markSet(scopeHtml, TAG_TH);
+  int j = 0;
+  while (j < scopeHtml.length) {
+    if (scopeHtml[j]) {
+      markSet(scopeHtmlList, j);
+      markSet(scopeHtmlButton, j);
+    }
+    j = j + 1;
+  }
+  markSet(scopeHtmlList, TAG_OL);
+  markSet(scopeHtmlList, TAG_UL);
+  markSet(scopeHtmlButton, TAG_BUTTON);
+  markSet(scopeMath, TAG_ANNOTATION_XML);
+  markSet(scopeMath, TAG_MI);
+  markSet(scopeMath, TAG_MN);
+  markSet(scopeMath, TAG_MO);
+  markSet(scopeMath, TAG_MS);
+  markSet(scopeMath, TAG_MTEXT);
+  markSet(scopeSvg, TAG_DESC);
+  markSet(scopeSvg, TAG_FOREIGN_OBJECT);
+  markSet(scopeSvg, TAG_TITLE);
+  markSet(tableRowCtx, TAG_TR);
+  markSet(tableRowCtx, TAG_TEMPLATE);
+  markSet(tableRowCtx, TAG_HTML);
+  markSet(tableBodyCtx, TAG_TBODY);
+  markSet(tableBodyCtx, TAG_TFOOT);
+  markSet(tableBodyCtx, TAG_THEAD);
+  markSet(tableBodyCtx, TAG_TEMPLATE);
+  markSet(tableBodyCtx, TAG_HTML);
+  markSet(tableCtx, TAG_TABLE);
+  markSet(tableCtx, TAG_TEMPLATE);
+  markSet(tableCtx, TAG_HTML);
+  markSet(tableCells, TAG_TD);
+  markSet(tableCells, TAG_TH);
+}
+
+initStackSets();
+
+int max0(int value) {
+  if (value > 0) {
+    return value;
+  }
+  return 0;
+}
+
+export class OpenElementStack {
+  JsValue handler;
+  JsValue items;
+  JsValue tagIDs;
+  int stackTop;
+  int tmplCount;
+  int currentTagId;
+  JsValue current;
+
+  init(JsValue document, JsValue handler) {
+    this.handler = handler;
+    this.items = JS.array();
+    this.tagIDs = JS.array();
+    this.stackTop = -1;
+    this.tmplCount = 0;
+    this.currentTagId = TAG_UNKNOWN;
+    this.current = document;
+  }
+
+  int indexOf(JsValue element) {
+    return JS.number(JS.invoke(this.items, "lastIndexOf", element, this.stackTop)).toInt();
+  }
+
+  int tagAt(int idx) {
+    return JS.number(this.tagIDs[idx]).toInt();
+  }
+
+  JsValue itemAt(int idx) {
+    return this.items[idx];
+  }
+
+  bool isInTemplate() {
+    return this.currentTagId == TAG_TEMPLATE && getNamespaceURI(this.current) == NS_HTML;
+  }
+
+  JsValue currentTmplContentOrNode() {
+    if (this.isInTemplate()) {
+      return getTemplateContent(this.current);
+    }
+    return this.current;
+  }
+
+  void updateCurrentElement() {
+    this.current = this.items[this.stackTop];
+    this.currentTagId = this.tagAt(this.stackTop);
+  }
+
+  void push(JsValue element, int tagID) {
+    this.stackTop = this.stackTop + 1;
+    setIndex(this.items, this.stackTop, element);
+    this.current = element;
+    setIndex(this.tagIDs, this.stackTop, tagID);
+    this.currentTagId = tagID;
+    if (this.isInTemplate()) {
+      this.tmplCount = this.tmplCount + 1;
+    }
+    JS.invoke(this.handler, "onItemPush", element, tagID, true);
+  }
+
+  void pop() {
+    JsValue popped = this.current;
+    if (this.tmplCount > 0 && this.isInTemplate()) {
+      this.tmplCount = this.tmplCount - 1;
+    }
+    this.stackTop = this.stackTop - 1;
+    this.updateCurrentElement();
+    JS.invoke(this.handler, "onItemPop", popped, true);
+  }
+
+  void replace(JsValue oldElement, JsValue newElement) {
+    int idx = this.indexOf(oldElement);
+    setIndex(this.items, idx, newElement);
+    if (idx == this.stackTop) {
+      this.current = newElement;
+    }
+  }
+
+  void insertAfter(JsValue referenceElement, JsValue newElement, int newElementID) {
+    int insertionIdx = this.indexOf(referenceElement) + 1;
+    JS.invoke(this.items, "splice", insertionIdx, 0, newElement);
+    JS.invoke(this.tagIDs, "splice", insertionIdx, 0, newElementID);
+    this.stackTop = this.stackTop + 1;
+    if (insertionIdx == this.stackTop) {
+      this.updateCurrentElement();
+    }
+    if (!(isUndef(this.current) || isNullish(this.current))) {
+      JS.invoke(this.handler, "onItemPush", this.current, this.currentTagId, insertionIdx == this.stackTop);
+    }
+  }
+
+  void shortenToLength(int idx) {
+    while (this.stackTop >= idx) {
+      JsValue popped = this.current;
+      if (this.tmplCount > 0 && this.isInTemplate()) {
+        this.tmplCount = this.tmplCount - 1;
+      }
+      this.stackTop = this.stackTop - 1;
+      this.updateCurrentElement();
+      JS.invoke(this.handler, "onItemPop", popped, this.stackTop < idx);
+    }
+  }
+
+  void popUntilTagNamePopped(int tagName) {
+    int targetIdx = this.stackTop + 1;
+    while (true) {
+      targetIdx = JS.number(JS.invoke(this.tagIDs, "lastIndexOf", tagName, targetIdx - 1)).toInt();
+      if (targetIdx <= 0 || getNamespaceURI(this.itemAt(targetIdx)) == NS_HTML) {
+        break;
+      }
+    }
+    this.shortenToLength(max0(targetIdx));
+  }
+
+  void popUntilElementPopped(JsValue element) {
+    this.shortenToLength(max0(this.indexOf(element)));
+  }
+
+  int indexOfTagNames(bool[] tagNames, string namespace) {
+    int i = this.stackTop;
+    while (i >= 0) {
+      if (setHas(tagNames, this.tagAt(i)) && getNamespaceURI(this.itemAt(i)) == namespace) {
+        return i;
+      }
+      i = i - 1;
+    }
+    return -1;
+  }
+
+  void popUntilPopped(bool[] tagNames, string targetNS) {
+    this.shortenToLength(max0(this.indexOfTagNames(tagNames, targetNS)));
+  }
+
+  void popUntilNumberedHeaderPopped() {
+    int i = this.stackTop;
+    int idx = -1;
+    while (i >= 0) {
+      if (isNumberedHeader(this.tagAt(i)) && getNamespaceURI(this.itemAt(i)) == NS_HTML) {
+        idx = i;
+        break;
+      }
+      i = i - 1;
+    }
+    this.shortenToLength(max0(idx));
+  }
+
+  void popUntilTableCellPopped() {
+    this.popUntilPopped(tableCells, NS_HTML);
+  }
+
+  void popAllUpToHtmlElement() {
+    this.tmplCount = 0;
+    this.shortenToLength(1);
+  }
+
+  void clearBackTo(bool[] tagNames, string targetNS) {
+    this.shortenToLength(this.indexOfTagNames(tagNames, targetNS) + 1);
+  }
+
+  void clearBackToTableContext() {
+    this.clearBackTo(tableCtx, NS_HTML);
+  }
+
+  void clearBackToTableBodyContext() {
+    this.clearBackTo(tableBodyCtx, NS_HTML);
+  }
+
+  void clearBackToTableRowContext() {
+    this.clearBackTo(tableRowCtx, NS_HTML);
+  }
+
+  void remove(JsValue element) {
+    int idx = this.indexOf(element);
+    if (idx < 0) {
+      return;
+    }
+    if (idx == this.stackTop) {
+      this.pop();
+      return;
+    }
+    JS.invoke(this.items, "splice", idx, 1);
+    JS.invoke(this.tagIDs, "splice", idx, 1);
+    this.stackTop = this.stackTop - 1;
+    this.updateCurrentElement();
+    JS.invoke(this.handler, "onItemPop", element, false);
+  }
+
+  JsValue tryPeekProperlyNestedBodyElement() {
+    if (this.stackTop >= 1 && this.tagAt(1) == TAG_BODY) {
+      return this.itemAt(1);
+    }
+    return NULL;
+  }
+
+  bool contains(JsValue element) {
+    return this.indexOf(element) > -1;
+  }
+
+  JsValue getCommonAncestor(JsValue element) {
+    int elementIdx = this.indexOf(element) - 1;
+    if (elementIdx >= 0) {
+      return this.itemAt(elementIdx);
+    }
+    return NULL;
+  }
+
+  bool isRootHtmlElementCurrent() {
+    return this.stackTop == 0 && this.tagAt(0) == TAG_HTML;
+  }
+
+  bool hasInDynamicScope(int tagName, bool[] htmlScope) {
+    int i = this.stackTop;
+    while (i >= 0) {
+      int tn = this.tagAt(i);
+      string ns = getNamespaceURI(this.itemAt(i));
+      if (ns == NS_HTML) {
+        if (tn == tagName) {
+          return true;
+        }
+        if (setHas(htmlScope, tn)) {
+          return false;
+        }
+      } else if (ns == NS_SVG) {
+        if (setHas(scopeSvg, tn)) {
+          return false;
+        }
+      } else if (ns == NS_MATHML) {
+        if (setHas(scopeMath, tn)) {
+          return false;
+        }
+      }
+      i = i - 1;
+    }
+    return true;
+  }
+
+  bool hasInScope(int tagName) {
+    return this.hasInDynamicScope(tagName, scopeHtml);
+  }
+
+  bool hasInListItemScope(int tagName) {
+    return this.hasInDynamicScope(tagName, scopeHtmlList);
+  }
+
+  bool hasInButtonScope(int tagName) {
+    return this.hasInDynamicScope(tagName, scopeHtmlButton);
+  }
+
+  bool hasNumberedHeaderInScope() {
+    int i = this.stackTop;
+    while (i >= 0) {
+      int tn = this.tagAt(i);
+      string ns = getNamespaceURI(this.itemAt(i));
+      if (ns == NS_HTML) {
+        if (isNumberedHeader(tn)) {
+          return true;
+        }
+        if (setHas(scopeHtml, tn)) {
+          return false;
+        }
+      } else if (ns == NS_SVG) {
+        if (setHas(scopeSvg, tn)) {
+          return false;
+        }
+      } else if (ns == NS_MATHML) {
+        if (setHas(scopeMath, tn)) {
+          return false;
+        }
+      }
+      i = i - 1;
+    }
+    return true;
+  }
+
+  bool hasInTableScope(int tagName) {
+    int i = this.stackTop;
+    while (i >= 0) {
+      if (getNamespaceURI(this.itemAt(i)) == NS_HTML) {
+        int tn = this.tagAt(i);
+        if (tn == tagName) {
+          return true;
+        }
+        if (tn == TAG_TABLE || tn == TAG_HTML) {
+          return false;
+        }
+      }
+      i = i - 1;
+    }
+    return true;
+  }
+
+  bool hasTableBodyContextInTableScope() {
+    int i = this.stackTop;
+    while (i >= 0) {
+      if (getNamespaceURI(this.itemAt(i)) == NS_HTML) {
+        int tn = this.tagAt(i);
+        if (tn == TAG_TBODY || tn == TAG_THEAD || tn == TAG_TFOOT) {
+          return true;
+        }
+        if (tn == TAG_TABLE || tn == TAG_HTML) {
+          return false;
+        }
+      }
+      i = i - 1;
+    }
+    return true;
+  }
+
+  bool hasInSelectScope(int tagName) {
+    int i = this.stackTop;
+    while (i >= 0) {
+      if (getNamespaceURI(this.itemAt(i)) == NS_HTML) {
+        int tn = this.tagAt(i);
+        if (tn == tagName) {
+          return true;
+        }
+        if (tn != TAG_OPTION && tn != TAG_OPTGROUP) {
+          return false;
+        }
+      }
+      i = i - 1;
+    }
+    return true;
+  }
+
+  void generateImpliedEndTags() {
+    while (setHas(implicitEnd, this.currentTagId)) {
+      this.pop();
+    }
+  }
+
+  void generateImpliedEndTagsThoroughly() {
+    while (setHas(implicitEndThorough, this.currentTagId)) {
+      this.pop();
+    }
+  }
+
+  void generateImpliedEndTagsWithExclusion(int exclusionId) {
+    while (this.currentTagId != exclusionId && setHas(implicitEndThorough, this.currentTagId)) {
+      this.pop();
+    }
+  }
+}

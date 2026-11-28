@@ -1,0 +1,152 @@
+import { isUndef, isNullish, NULL } from "../../unified/host.lil";
+import { getTagName, getNamespaceURI, getAttrList } from "../tree/default.lil";
+
+export int ENTRY_MARKER = 0;
+export int ENTRY_ELEMENT = 1;
+
+int NOAH_ARK = 3;
+
+JsValue MARKER = JS.object("type", ENTRY_MARKER);
+
+int entryType(JsValue entry) {
+  return JS.number(JS.get(entry, "type")).toInt();
+}
+
+export class FormattingElementList {
+  JsValue entries;
+  JsValue bookmark;
+
+  init() {
+    this.entries = JS.array();
+    this.bookmark = NULL;
+  }
+
+  JsValue noahCandidates(JsValue newElement, JsValue neAttrs) {
+    JsValue candidates = JS.array();
+    int neAttrsLength = JS.number(JS.get(neAttrs, "length")).toInt();
+    string neTagName = getTagName(newElement);
+    string neNamespaceURI = getNamespaceURI(newElement);
+    int n = JS.number(JS.get(this.entries, "length")).toInt();
+    int i = 0;
+    while (i < n) {
+      JsValue entry = this.entries[i];
+      if (entryType(entry) == ENTRY_MARKER) {
+        break;
+      }
+      JsValue element = JS.get(entry, "element");
+      if (getTagName(element) == neTagName && getNamespaceURI(element) == neNamespaceURI) {
+        JsValue elementAttrs = getAttrList(element);
+        if (JS.number(JS.get(elementAttrs, "length")).toInt() == neAttrsLength) {
+          JS.push(candidates, JS.object("idx", i, "attrs", elementAttrs));
+        }
+      }
+      i = i + 1;
+    }
+    return candidates;
+  }
+
+  bool attrsMatch(JsValue candidateAttrs, JsValue neAttrsMap) {
+    int n = JS.number(JS.get(candidateAttrs, "length")).toInt();
+    int i = 0;
+    while (i < n) {
+      JsValue attr = candidateAttrs[i];
+      string name = JS.string(JS.get(attr, "name"));
+      if (!JS.strictEqual(JS.get(neAttrsMap, name), JS.get(attr, "value"))) {
+        return false;
+      }
+      i = i + 1;
+    }
+    return true;
+  }
+
+  void ensureNoahArkCondition(JsValue newElement) {
+    if (JS.number(JS.get(this.entries, "length")).toInt() < NOAH_ARK) {
+      return;
+    }
+    JsValue neAttrs = getAttrList(newElement);
+    JsValue candidates = this.noahCandidates(newElement, neAttrs);
+    if (JS.number(JS.get(candidates, "length")).toInt() < NOAH_ARK) {
+      return;
+    }
+    JsValue neAttrsMap = JS.object();
+    int n = JS.number(JS.get(neAttrs, "length")).toInt();
+    int i = 0;
+    while (i < n) {
+      JsValue attr = neAttrs[i];
+      JS.set(neAttrsMap, JS.string(JS.get(attr, "name")), JS.get(attr, "value"));
+      i = i + 1;
+    }
+    int validCandidates = 0;
+    int m = JS.number(JS.get(candidates, "length")).toInt();
+    int j = 0;
+    while (j < m) {
+      JsValue candidate = candidates[j];
+      if (this.attrsMatch(JS.get(candidate, "attrs"), neAttrsMap)) {
+        validCandidates = validCandidates + 1;
+        if (validCandidates >= NOAH_ARK) {
+          JS.invoke(this.entries, "splice", JS.get(candidate, "idx"), 1);
+        }
+      }
+      j = j + 1;
+    }
+  }
+
+  void insertMarker() {
+    JS.invoke(this.entries, "unshift", MARKER);
+  }
+
+  void pushElement(JsValue element, JsValue token) {
+    this.ensureNoahArkCondition(element);
+    JS.invoke(this.entries, "unshift", JS.object("type", ENTRY_ELEMENT, "element", element, "token", token));
+  }
+
+  void insertElementAfterBookmark(JsValue element, JsValue token) {
+    int bookmarkIdx = JS.number(JS.invoke(this.entries, "indexOf", this.bookmark)).toInt();
+    JS.invoke(this.entries, "splice", bookmarkIdx, 0, JS.object("type", ENTRY_ELEMENT, "element", element, "token", token));
+  }
+
+  void removeEntry(JsValue entry) {
+    int entryIndex = JS.number(JS.invoke(this.entries, "indexOf", entry)).toInt();
+    if (entryIndex != -1) {
+      JS.invoke(this.entries, "splice", entryIndex, 1);
+    }
+  }
+
+  void clearToLastMarker() {
+    int markerIdx = JS.number(JS.invoke(this.entries, "indexOf", MARKER)).toInt();
+    if (markerIdx == -1) {
+      JS.set(this.entries, "length", 0);
+    } else {
+      JS.invoke(this.entries, "splice", 0, markerIdx + 1);
+    }
+  }
+
+  JsValue getElementEntryInScopeWithTagName(string tagName) {
+    int n = JS.number(JS.get(this.entries, "length")).toInt();
+    int i = 0;
+    while (i < n) {
+      JsValue entry = this.entries[i];
+      if (entryType(entry) == ENTRY_MARKER) {
+        return NULL;
+      }
+      if (getTagName(JS.get(entry, "element")) == tagName) {
+        return entry;
+      }
+      i = i + 1;
+    }
+    return NULL;
+  }
+
+  JsValue getElementEntry(JsValue element) {
+    int n = JS.number(JS.get(this.entries, "length")).toInt();
+    int i = 0;
+    while (i < n) {
+      JsValue entry = this.entries[i];
+      if (entryType(entry) == ENTRY_ELEMENT && JS.strictEqual(JS.get(entry, "element"), element)) {
+        return entry;
+      }
+      i = i + 1;
+    }
+    return NULL;
+  }
+}

@@ -1,0 +1,346 @@
+import {
+  NS_HTML,
+  NS_MATHML,
+  NS_SVG,
+  NS_XLINK,
+  NS_XML,
+  NS_XMLNS,
+  ATTR_COLOR,
+  ATTR_SIZE,
+  ATTR_FACE,
+  ATTR_ENCODING,
+  TAG_B,
+  TAG_BIG,
+  TAG_BLOCKQUOTE,
+  TAG_BODY,
+  TAG_BR,
+  TAG_CENTER,
+  TAG_CODE,
+  TAG_DD,
+  TAG_DIV,
+  TAG_DL,
+  TAG_DT,
+  TAG_EM,
+  TAG_EMBED,
+  TAG_H1,
+  TAG_H2,
+  TAG_H3,
+  TAG_H4,
+  TAG_H5,
+  TAG_H6,
+  TAG_HEAD,
+  TAG_HR,
+  TAG_I,
+  TAG_IMG,
+  TAG_LI,
+  TAG_LISTING,
+  TAG_MENU,
+  TAG_META,
+  TAG_NOBR,
+  TAG_OL,
+  TAG_P,
+  TAG_PRE,
+  TAG_RUBY,
+  TAG_S,
+  TAG_SMALL,
+  TAG_SPAN,
+  TAG_STRONG,
+  TAG_STRIKE,
+  TAG_SUB,
+  TAG_SUP,
+  TAG_TABLE,
+  TAG_TT,
+  TAG_U,
+  TAG_UL,
+  TAG_VAR,
+  TAG_FONT,
+  TAG_MI,
+  TAG_MO,
+  TAG_MN,
+  TAG_MS,
+  TAG_MTEXT,
+  TAG_ANNOTATION_XML,
+  TAG_FOREIGN_OBJECT,
+  TAG_DESC,
+  TAG_TITLE,
+  getTagID
+} from "./html.lil";
+
+string MIME_TEXT_HTML = "text/html";
+string MIME_APPLICATION_XML = "application/xhtml+xml";
+string DEFINITION_URL_ATTR = "definitionurl";
+string ADJUSTED_DEFINITION_URL_ATTR = "definitionURL";
+
+JsValue SVG_ATTRS = JS.object(
+  "attributename", "attributeName",
+  "attributetype", "attributeType",
+  "basefrequency", "baseFrequency",
+  "baseprofile", "baseProfile",
+  "calcmode", "calcMode",
+  "clippathunits", "clipPathUnits",
+  "diffuseconstant", "diffuseConstant",
+  "edgemode", "edgeMode",
+  "filterunits", "filterUnits",
+  "glyphref", "glyphRef",
+  "gradienttransform", "gradientTransform",
+  "gradientunits", "gradientUnits",
+  "kernelmatrix", "kernelMatrix",
+  "kernelunitlength", "kernelUnitLength",
+  "keypoints", "keyPoints",
+  "keysplines", "keySplines",
+  "keytimes", "keyTimes",
+  "lengthadjust", "lengthAdjust",
+  "limitingconeangle", "limitingConeAngle",
+  "markerheight", "markerHeight",
+  "markerunits", "markerUnits",
+  "markerwidth", "markerWidth",
+  "maskcontentunits", "maskContentUnits",
+  "maskunits", "maskUnits",
+  "numoctaves", "numOctaves",
+  "pathlength", "pathLength",
+  "patterncontentunits", "patternContentUnits",
+  "patterntransform", "patternTransform",
+  "patternunits", "patternUnits",
+  "pointsatx", "pointsAtX",
+  "pointsaty", "pointsAtY",
+  "pointsatz", "pointsAtZ",
+  "preservealpha", "preserveAlpha",
+  "preserveaspectratio", "preserveAspectRatio",
+  "primitiveunits", "primitiveUnits",
+  "refx", "refX",
+  "refy", "refY",
+  "repeatcount", "repeatCount",
+  "repeatdur", "repeatDur",
+  "requiredextensions", "requiredExtensions",
+  "requiredfeatures", "requiredFeatures",
+  "specularconstant", "specularConstant",
+  "specularexponent", "specularExponent",
+  "spreadmethod", "spreadMethod",
+  "startoffset", "startOffset",
+  "stddeviation", "stdDeviation",
+  "stitchtiles", "stitchTiles",
+  "surfacescale", "surfaceScale",
+  "systemlanguage", "systemLanguage",
+  "tablevalues", "tableValues",
+  "targetx", "targetX",
+  "targety", "targetY",
+  "textlength", "textLength",
+  "viewbox", "viewBox",
+  "viewtarget", "viewTarget",
+  "xchannelselector", "xChannelSelector",
+  "ychannelselector", "yChannelSelector",
+  "zoomandpan", "zoomAndPan"
+);
+
+JsValue XML_ATTRS = JS.object(
+  "xlink:actuate", JS.object("prefix", "xlink", "name", "actuate", "namespace", NS_XLINK),
+  "xlink:arcrole", JS.object("prefix", "xlink", "name", "arcrole", "namespace", NS_XLINK),
+  "xlink:href", JS.object("prefix", "xlink", "name", "href", "namespace", NS_XLINK),
+  "xlink:role", JS.object("prefix", "xlink", "name", "role", "namespace", NS_XLINK),
+  "xlink:show", JS.object("prefix", "xlink", "name", "show", "namespace", NS_XLINK),
+  "xlink:title", JS.object("prefix", "xlink", "name", "title", "namespace", NS_XLINK),
+  "xlink:type", JS.object("prefix", "xlink", "name", "type", "namespace", NS_XLINK),
+  "xml:lang", JS.object("prefix", "xml", "name", "lang", "namespace", NS_XML),
+  "xml:space", JS.object("prefix", "xml", "name", "space", "namespace", NS_XML),
+  "xmlns", JS.object("prefix", "", "name", "xmlns", "namespace", NS_XMLNS),
+  "xmlns:xlink", JS.object("prefix", "xmlns", "name", "xlink", "namespace", NS_XMLNS)
+);
+
+JsValue SVG_TAGS = JS.object(
+  "altglyph", "altGlyph",
+  "altglyphdef", "altGlyphDef",
+  "altglyphitem", "altGlyphItem",
+  "animatecolor", "animateColor",
+  "animatemotion", "animateMotion",
+  "animatetransform", "animateTransform",
+  "clippath", "clipPath",
+  "feblend", "feBlend",
+  "fecolormatrix", "feColorMatrix",
+  "fecomponenttransfer", "feComponentTransfer",
+  "fecomposite", "feComposite",
+  "feconvolvematrix", "feConvolveMatrix",
+  "fediffuselighting", "feDiffuseLighting",
+  "fedisplacementmap", "feDisplacementMap",
+  "fedistantlight", "feDistantLight",
+  "feflood", "feFlood",
+  "fefunca", "feFuncA",
+  "fefuncb", "feFuncB",
+  "fefuncg", "feFuncG",
+  "fefuncr", "feFuncR",
+  "fegaussianblur", "feGaussianBlur",
+  "feimage", "feImage",
+  "femerge", "feMerge",
+  "femergenode", "feMergeNode",
+  "femorphology", "feMorphology",
+  "feoffset", "feOffset",
+  "fepointlight", "fePointLight",
+  "fespecularlighting", "feSpecularLighting",
+  "fespotlight", "feSpotLight",
+  "fetile", "feTile",
+  "feturbulence", "feTurbulence",
+  "foreignobject", "foreignObject",
+  "glyphref", "glyphRef",
+  "lineargradient", "linearGradient",
+  "radialgradient", "radialGradient",
+  "textpath", "textPath"
+);
+
+bool[] exitsForeign = [];
+
+void growExit(int id) {
+  while (exitsForeign.length <= id) {
+    exitsForeign.push(false);
+  }
+}
+
+void markExit(int id) {
+  growExit(id);
+  exitsForeign[id] = true;
+}
+
+void initExits() {
+  markExit(TAG_B);
+  markExit(TAG_BIG);
+  markExit(TAG_BLOCKQUOTE);
+  markExit(TAG_BODY);
+  markExit(TAG_BR);
+  markExit(TAG_CENTER);
+  markExit(TAG_CODE);
+  markExit(TAG_DD);
+  markExit(TAG_DIV);
+  markExit(TAG_DL);
+  markExit(TAG_DT);
+  markExit(TAG_EM);
+  markExit(TAG_EMBED);
+  markExit(TAG_H1);
+  markExit(TAG_H2);
+  markExit(TAG_H3);
+  markExit(TAG_H4);
+  markExit(TAG_H5);
+  markExit(TAG_H6);
+  markExit(TAG_HEAD);
+  markExit(TAG_HR);
+  markExit(TAG_I);
+  markExit(TAG_IMG);
+  markExit(TAG_LI);
+  markExit(TAG_LISTING);
+  markExit(TAG_MENU);
+  markExit(TAG_META);
+  markExit(TAG_NOBR);
+  markExit(TAG_OL);
+  markExit(TAG_P);
+  markExit(TAG_PRE);
+  markExit(TAG_RUBY);
+  markExit(TAG_S);
+  markExit(TAG_SMALL);
+  markExit(TAG_SPAN);
+  markExit(TAG_STRONG);
+  markExit(TAG_STRIKE);
+  markExit(TAG_SUB);
+  markExit(TAG_SUP);
+  markExit(TAG_TABLE);
+  markExit(TAG_TT);
+  markExit(TAG_U);
+  markExit(TAG_UL);
+  markExit(TAG_VAR);
+}
+
+initExits();
+
+bool exitHas(int id) {
+  if (id < 0 || id >= exitsForeign.length) {
+    return false;
+  }
+  return exitsForeign[id];
+}
+
+export bool causesExit(JsValue startTagToken) {
+  int tn = JS.number(JS.get(startTagToken, "tagID")).toInt();
+  if (tn == TAG_FONT) {
+    JsValue attrs = JS.get(startTagToken, "attrs");
+    int n = JS.number(JS.get(attrs, "length")).toInt();
+    int i = 0;
+    while (i < n) {
+      string name = JS.string(JS.get(attrs[i], "name"));
+      if (name == ATTR_COLOR || name == ATTR_SIZE || name == ATTR_FACE) {
+        return true;
+      }
+      i = i + 1;
+    }
+  }
+  return exitHas(tn);
+}
+
+export void adjustTokenMathMLAttrs(JsValue token) {
+  JsValue attrs = JS.get(token, "attrs");
+  int n = JS.number(JS.get(attrs, "length")).toInt();
+  int i = 0;
+  while (i < n) {
+    if (JS.string(JS.get(attrs[i], "name")) == DEFINITION_URL_ATTR) {
+      JS.set(attrs[i], "name", ADJUSTED_DEFINITION_URL_ATTR);
+      return;
+    }
+    i = i + 1;
+  }
+}
+
+export void adjustTokenSVGAttrs(JsValue token) {
+  JsValue attrs = JS.get(token, "attrs");
+  int n = JS.number(JS.get(attrs, "length")).toInt();
+  int i = 0;
+  while (i < n) {
+    JsValue adjusted = JS.get(SVG_ATTRS, JS.string(JS.get(attrs[i], "name")));
+    if (adjusted is string) {
+      JS.set(attrs[i], "name", adjusted);
+    }
+    i = i + 1;
+  }
+}
+
+export void adjustTokenXMLAttrs(JsValue token) {
+  JsValue attrs = JS.get(token, "attrs");
+  int n = JS.number(JS.get(attrs, "length")).toInt();
+  int i = 0;
+  while (i < n) {
+    JsValue adjusted = JS.get(XML_ATTRS, JS.string(JS.get(attrs[i], "name")));
+    if (!(JS.isUndefined(adjusted) || JS.isNullish(adjusted))) {
+      JS.set(attrs[i], "prefix", JS.get(adjusted, "prefix"));
+      JS.set(attrs[i], "name", JS.get(adjusted, "name"));
+      JS.set(attrs[i], "namespace", JS.get(adjusted, "namespace"));
+    }
+    i = i + 1;
+  }
+}
+
+export void adjustTokenSVGTagName(JsValue token) {
+  JsValue adjusted = JS.get(SVG_TAGS, JS.string(JS.get(token, "tagName")));
+  if (adjusted is string) {
+    JS.set(token, "tagName", adjusted);
+    JS.set(token, "tagID", getTagID(adjusted));
+  }
+}
+
+bool isMathMLTextIntegrationPoint(int tn, string ns) {
+  return ns == NS_MATHML && (tn == TAG_MI || tn == TAG_MO || tn == TAG_MN || tn == TAG_MS || tn == TAG_MTEXT);
+}
+
+bool isHtmlIntegrationPoint(int tn, string ns, JsValue attrs) {
+  if (ns == NS_MATHML && tn == TAG_ANNOTATION_XML) {
+    int n = JS.number(JS.get(attrs, "length")).toInt();
+    int i = 0;
+    while (i < n) {
+      if (JS.string(JS.get(attrs[i], "name")) == ATTR_ENCODING) {
+        string value = JS.string(JS.get(attrs[i], "value")).toLowerCase();
+        return value == MIME_TEXT_HTML || value == MIME_APPLICATION_XML;
+      }
+      i = i + 1;
+    }
+  }
+  return ns == NS_SVG && (tn == TAG_FOREIGN_OBJECT || tn == TAG_DESC || tn == TAG_TITLE);
+}
+
+export bool isIntegrationPoint(int tn, string ns, JsValue attrs, JsValue foreignNS) {
+  bool wantHtml = JS.isUndefined(foreignNS) || JS.isNullish(foreignNS) || JS.string(foreignNS) == NS_HTML;
+  bool wantMath = JS.isUndefined(foreignNS) || JS.isNullish(foreignNS) || JS.string(foreignNS) == NS_MATHML;
+  return (wantHtml && isHtmlIntegrationPoint(tn, ns, attrs)) || (wantMath && isMathMLTextIntegrationPoint(tn, ns));
+}

@@ -1,0 +1,2761 @@
+import { isUndef, isNullish, NULL, Object, setIndex } from "../../unified/host.lil";
+import {
+  NS_HTML,
+  NS_MATHML,
+  NS_SVG,
+  MODE_QUIRKS,
+  TAG_UNKNOWN,
+  TAG_A,
+  TAG_ADDRESS,
+  TAG_ANNOTATION_XML,
+  TAG_APPLET,
+  TAG_AREA,
+  TAG_ARTICLE,
+  TAG_ASIDE,
+  TAG_B,
+  TAG_BASE,
+  TAG_BASEFONT,
+  TAG_BGSOUND,
+  TAG_BIG,
+  TAG_BLOCKQUOTE,
+  TAG_BODY,
+  TAG_BR,
+  TAG_BUTTON,
+  TAG_CAPTION,
+  TAG_CENTER,
+  TAG_CODE,
+  TAG_COL,
+  TAG_COLGROUP,
+  TAG_DD,
+  TAG_DETAILS,
+  TAG_DIALOG,
+  TAG_DIR,
+  TAG_DIV,
+  TAG_DL,
+  TAG_DT,
+  TAG_EM,
+  TAG_EMBED,
+  TAG_FIELDSET,
+  TAG_FIGCAPTION,
+  TAG_FIGURE,
+  TAG_FONT,
+  TAG_FOOTER,
+  TAG_FORM,
+  TAG_FRAME,
+  TAG_FRAMESET,
+  TAG_H1,
+  TAG_H2,
+  TAG_H3,
+  TAG_H4,
+  TAG_H5,
+  TAG_H6,
+  TAG_HEAD,
+  TAG_HEADER,
+  TAG_HGROUP,
+  TAG_HR,
+  TAG_HTML,
+  TAG_I,
+  TAG_IMG,
+  TAG_IMAGE,
+  TAG_INPUT,
+  TAG_IFRAME,
+  TAG_KEYGEN,
+  TAG_LI,
+  TAG_LINK,
+  TAG_LISTING,
+  TAG_MAIN,
+  TAG_MALIGNMARK,
+  TAG_MARQUEE,
+  TAG_MATH,
+  TAG_MENU,
+  TAG_META,
+  TAG_MGLYPH,
+  TAG_NAV,
+  TAG_NOBR,
+  TAG_NOFRAMES,
+  TAG_NOEMBED,
+  TAG_NOSCRIPT,
+  TAG_OBJECT,
+  TAG_OL,
+  TAG_OPTGROUP,
+  TAG_OPTION,
+  TAG_P,
+  TAG_PARAM,
+  TAG_PLAINTEXT,
+  TAG_PRE,
+  TAG_RB,
+  TAG_RP,
+  TAG_RT,
+  TAG_RTC,
+  TAG_RUBY,
+  TAG_S,
+  TAG_SCRIPT,
+  TAG_SEARCH,
+  TAG_SECTION,
+  TAG_SELECT,
+  TAG_SOURCE,
+  TAG_SMALL,
+  TAG_STRIKE,
+  TAG_STRONG,
+  TAG_STYLE,
+  TAG_SUMMARY,
+  TAG_SVG,
+  TAG_TABLE,
+  TAG_TBODY,
+  TAG_TEMPLATE,
+  TAG_TEXTAREA,
+  TAG_TFOOT,
+  TAG_TD,
+  TAG_TH,
+  TAG_THEAD,
+  TAG_TITLE,
+  TAG_TR,
+  TAG_TRACK,
+  TAG_TT,
+  TAG_U,
+  TAG_UL,
+  TAG_WBR,
+  TAG_XMP,
+  ATTR_TYPE,
+  getTagID,
+  isSpecial,
+  isNumberedHeader
+} from "../common/html.lil";
+import {
+  TOKEN_CHARACTER,
+  TOKEN_NULL,
+  TOKEN_WHITESPACE,
+  TOKEN_START_TAG,
+  TOKEN_END_TAG,
+  TOKEN_COMMENT,
+  TOKEN_DOCTYPE,
+  TOKEN_EOF,
+  tokenAttr
+} from "../common/token.lil";
+import { isConforming, getDocumentMode } from "../common/doctype.lil";
+import {
+  causesExit,
+  adjustTokenMathMLAttrs,
+  adjustTokenSVGAttrs,
+  adjustTokenXMLAttrs,
+  adjustTokenSVGTagName,
+  isIntegrationPoint
+} from "../common/foreign-content.lil";
+import {
+  ERR_nonVoidHtmlElementStartTagWithTrailingSolidus,
+  ERR_endTagWithoutMatchingOpenElement,
+  ERR_closingOfElementWithOpenChildElements,
+  ERR_disallowedContentInNoscriptInHead,
+  ERR_openElementsLeftAfterEof,
+  ERR_abandonedHeadElementChild,
+  ERR_misplacedStartTagForHeadElement,
+  ERR_nestedNoscriptInHead,
+  ERR_eofInElementThatCanContainOnlyText,
+  ERR_missingDoctype,
+  ERR_misplacedDoctype,
+  ERR_nonConformingDoctype
+} from "../common/error-codes.lil";
+import { CP_LF, REPLACEMENT } from "../common/unicode.lil";
+import { Tokenizer, MODE_RCDATA, MODE_RAWTEXT, MODE_SCRIPT_DATA, MODE_PLAINTEXT } from "../tokenizer/index.lil";
+import { OpenElementStack } from "./open-element-stack.lil";
+import { FormattingElementList, ENTRY_MARKER } from "./formatting-element-list.lil";
+import {
+  createDocument,
+  createDocumentFragment,
+  createElement,
+  createCommentNode,
+  appendChild,
+  insertBefore,
+  setTemplateContent,
+  getTemplateContent,
+  setDocumentType,
+  setDocumentMode,
+  getDocumentMode as treeGetDocumentMode,
+  detachNode,
+  insertText,
+  insertTextBefore,
+  adoptAttributes,
+  getFirstChild,
+  getChildNodes,
+  getParentNode,
+  getAttrList,
+  getTagName,
+  getNamespaceURI,
+  isDocumentTypeNode,
+  setNodeSourceCodeLocation,
+  getNodeSourceCodeLocation,
+  updateNodeSourceCodeLocation
+} from "../tree/default.lil";
+
+export int IM_INITIAL = 0;
+export int IM_BEFORE_HTML = 1;
+export int IM_BEFORE_HEAD = 2;
+export int IM_IN_HEAD = 3;
+export int IM_IN_HEAD_NO_SCRIPT = 4;
+export int IM_AFTER_HEAD = 5;
+export int IM_IN_BODY = 6;
+export int IM_TEXT = 7;
+export int IM_IN_TABLE = 8;
+export int IM_IN_TABLE_TEXT = 9;
+export int IM_IN_CAPTION = 10;
+export int IM_IN_COLUMN_GROUP = 11;
+export int IM_IN_TABLE_BODY = 12;
+export int IM_IN_ROW = 13;
+export int IM_IN_CELL = 14;
+export int IM_IN_SELECT = 15;
+export int IM_IN_SELECT_IN_TABLE = 16;
+export int IM_IN_TEMPLATE = 17;
+export int IM_AFTER_BODY = 18;
+export int IM_IN_FRAMESET = 19;
+export int IM_AFTER_FRAMESET = 20;
+export int IM_AFTER_AFTER_BODY = 21;
+export int IM_AFTER_AFTER_FRAMESET = 22;
+
+int AA_OUTER = 8;
+int AA_INNER = 3;
+string HIDDEN_INPUT = "hidden";
+
+JsValue BASE_LOC = JS.object(
+  "startLine", -1,
+  "startCol", -1,
+  "startOffset", -1,
+  "endLine", -1,
+  "endCol", -1,
+  "endOffset", -1
+);
+
+bool[] tableStructure = [];
+bool[] tableVoid = [];
+
+void growBool(bool[] table, int id) {
+  while (table.length <= id) {
+    table.push(false);
+  }
+}
+
+void markBool(bool[] table, int id) {
+  growBool(table, id);
+  table[id] = true;
+}
+
+bool hasBool(bool[] table, int id) {
+  if (id < 0 || id >= table.length) {
+    return false;
+  }
+  return table[id];
+}
+
+void initParserSets() {
+  markBool(tableStructure, TAG_TABLE);
+  markBool(tableStructure, TAG_TBODY);
+  markBool(tableStructure, TAG_TFOOT);
+  markBool(tableStructure, TAG_THEAD);
+  markBool(tableStructure, TAG_TR);
+  markBool(tableVoid, TAG_CAPTION);
+  markBool(tableVoid, TAG_COL);
+  markBool(tableVoid, TAG_COLGROUP);
+  markBool(tableVoid, TAG_TBODY);
+  markBool(tableVoid, TAG_TD);
+  markBool(tableVoid, TAG_TFOOT);
+  markBool(tableVoid, TAG_TH);
+  markBool(tableVoid, TAG_THEAD);
+  markBool(tableVoid, TAG_TR);
+}
+
+initParserSets();
+
+int tokType(JsValue token) {
+  return JS.number(JS.get(token, "type")).toInt();
+}
+
+int tokId(JsValue token) {
+  return JS.number(JS.get(token, "tagID")).toInt();
+}
+
+string tokName(JsValue token) {
+  return JS.string(JS.get(token, "tagName"));
+}
+
+string tokChars(JsValue token) {
+  return JS.string(JS.get(token, "chars"));
+}
+
+void ack(JsValue token) {
+  JS.set(token, "ackSelfClosing", true);
+}
+
+bool isSelfClosing(JsValue token) {
+  return JS.get(token, "selfClosing").truthy();
+}
+
+string idOrEmpty(JsValue token, string key) {
+  JsValue value = JS.get(token, key);
+  if (isUndef(value) || isNullish(value)) {
+    return "";
+  }
+  return JS.string(value);
+}
+
+string asHtml(JsValue html) {
+  if (html is string) {
+    return html;
+  }
+  return JS.string(html);
+}
+
+export class Parser {
+  JsValue fragmentContext;
+  JsValue scriptHandler;
+  JsValue currentToken;
+  bool stopped;
+  int insertionMode;
+  int originalInsertionMode;
+  JsValue headElement;
+  JsValue formElement;
+  bool currentNotInHTML;
+  JsValue tmplInsertionModeStack;
+  JsValue pendingCharacterTokens;
+  bool hasNonWhitespacePendingCharacterToken;
+  bool framesetOk;
+  bool skipNextNewLine;
+  bool fosterParentingEnabled;
+  bool sourceLoc;
+  bool scriptingEnabled;
+  JsValue onParseError;
+  JsValue document;
+  Tokenizer tokenizer;
+  FormattingElementList activeFormattingElements;
+  int fragmentContextID;
+  OpenElementStack openElements;
+
+  init(JsValue options, JsValue document, JsValue fragmentContext, JsValue scriptHandler) {
+    this.fragmentContext = fragmentContext;
+    this.scriptHandler = scriptHandler;
+    this.currentToken = NULL;
+    this.stopped = false;
+    this.insertionMode = IM_INITIAL;
+    this.originalInsertionMode = IM_INITIAL;
+    this.headElement = NULL;
+    this.formElement = NULL;
+    this.currentNotInHTML = false;
+    this.tmplInsertionModeStack = JS.array();
+    this.pendingCharacterTokens = JS.array();
+    this.hasNonWhitespacePendingCharacterToken = false;
+    this.framesetOk = true;
+    this.skipNextNewLine = false;
+    this.fosterParentingEnabled = false;
+    this.scriptingEnabled = true;
+    this.sourceLoc = false;
+    this.onParseError = NULL;
+    if (!(isUndef(options) || isNullish(options))) {
+      if (JS.in("scriptingEnabled", options)) {
+        this.scriptingEnabled = JS.get(options, "scriptingEnabled").truthy();
+      }
+      this.sourceLoc = JS.get(options, "sourceCodeLocationInfo").truthy();
+      JsValue onParseError = JS.get(options, "onParseError");
+      if (!(isUndef(onParseError) || isNullish(onParseError))) {
+        this.onParseError = onParseError;
+        this.sourceLoc = true;
+      }
+    }
+    if (isUndef(document) || isNullish(document)) {
+      this.document = createDocument();
+    } else {
+      this.document = document;
+    }
+    Parser self = this;
+    JsValue tokOpts = JS.object("sourceCodeLocationInfo", this.sourceLoc, "scriptingEnabled", this.scriptingEnabled);
+    this.tokenizer = new Tokenizer(tokOpts, JS.object(
+      "onParseError", this.onParseError,
+      "onStartTag", JS.method1((JsValue _s, JsValue t) => {
+        self.onStartTag(t);
+        return JS.undefined();
+      }),
+      "onEndTag", JS.method1((JsValue _s, JsValue t) => {
+        self.onEndTag(t);
+        return JS.undefined();
+      }),
+      "onComment", JS.method1((JsValue _s, JsValue t) => {
+        self.onComment(t);
+        return JS.undefined();
+      }),
+      "onDoctype", JS.method1((JsValue _s, JsValue t) => {
+        self.onDoctype(t);
+        return JS.undefined();
+      }),
+      "onCharacter", JS.method1((JsValue _s, JsValue t) => {
+        self.onCharacter(t);
+        return JS.undefined();
+      }),
+      "onNullCharacter", JS.method1((JsValue _s, JsValue t) => {
+        self.onNullCharacter(t);
+        return JS.undefined();
+      }),
+      "onWhitespaceCharacter", JS.method1((JsValue _s, JsValue t) => {
+        self.onWhitespaceCharacter(t);
+        return JS.undefined();
+      }),
+      "onEof", JS.method1((JsValue _s, JsValue t) => {
+        self.onEof(t);
+        return JS.undefined();
+      })
+    ));
+    this.activeFormattingElements = new FormattingElementList();
+    if (isUndef(fragmentContext) || isNullish(fragmentContext)) {
+      this.fragmentContextID = TAG_UNKNOWN;
+      this.setContextModes(this.document, this.fragmentContextID);
+    } else {
+      this.fragmentContextID = getTagID(getTagName(fragmentContext));
+      this.setContextModes(fragmentContext, this.fragmentContextID);
+    }
+    this.openElements = new OpenElementStack(this.document, JS.object(
+      "onItemPush", JS.method3((JsValue _s, JsValue node, JsValue tid, JsValue isTop) => {
+        self.onItemPush(node, JS.number(tid).toInt(), isTop.truthy());
+        return JS.undefined();
+      }),
+      "onItemPop", JS.method2((JsValue _s, JsValue node, JsValue isTop) => {
+        self.onItemPop(node, isTop.truthy());
+        return JS.undefined();
+      })
+    ));
+  }
+
+  JsValue getFragment() {
+    JsValue rootElement = getFirstChild(this.document);
+    JsValue fragment = createDocumentFragment();
+    this.adoptNodes(rootElement, fragment);
+    return fragment;
+  }
+
+  void errAt(JsValue token, string code, bool beforeToken) {
+    if (isUndef(this.onParseError) || isNullish(this.onParseError)) {
+      return;
+    }
+    JsValue loc = JS.get(token, "location");
+    if (isUndef(loc) || isNullish(loc)) {
+      loc = BASE_LOC;
+    }
+    JsValue endLine = JS.get(loc, "endLine");
+    JsValue endCol = JS.get(loc, "endCol");
+    JsValue endOffset = JS.get(loc, "endOffset");
+    if (beforeToken) {
+      endLine = JS.get(loc, "startLine");
+      endCol = JS.get(loc, "startCol");
+      endOffset = JS.get(loc, "startOffset");
+    }
+    JsValue err = JS.object(
+      "code", code,
+      "startLine", JS.get(loc, "startLine"),
+      "startCol", JS.get(loc, "startCol"),
+      "startOffset", JS.get(loc, "startOffset"),
+      "endLine", endLine,
+      "endCol", endCol,
+      "endOffset", endOffset
+    );
+    JS.call(this.onParseError, JS.undefined(), err);
+  }
+
+  void err(JsValue token, string code) {
+    this.errAt(token, code, false);
+  }
+
+  void onItemPush(JsValue node, int tid, bool isTop) {
+    if (isTop && this.openElements.stackTop > 0) {
+      this.setContextModes(node, tid);
+    }
+  }
+
+  void onItemPop(JsValue node, bool isTop) {
+    if (this.sourceLoc) {
+      this.setEndLocation(node, this.currentToken);
+    }
+    if (isTop) {
+      JsValue current = this.openElements.current;
+      int currentTagId = this.openElements.currentTagId;
+      if (this.openElements.stackTop == 0 && !(isUndef(this.fragmentContext) || isNullish(this.fragmentContext))) {
+        current = this.fragmentContext;
+        currentTagId = this.fragmentContextID;
+      }
+      this.setContextModes(current, currentTagId);
+    }
+  }
+
+  void setContextModes(JsValue current, int tid) {
+    bool isHTML = JS.strictEqual(current, this.document) || (!(isUndef(current) || isNullish(current)) && getNamespaceURI(current) == NS_HTML);
+    this.currentNotInHTML = !isHTML;
+    this.tokenizer.inForeignNode = !isHTML && !(isUndef(current) || isNullish(current)) && !this.isIntegrationPt(tid, current, NULL);
+  }
+
+  void switchToTextParsing(JsValue currentToken, int nextTokenizerState) {
+    this.insertElement(currentToken, NS_HTML);
+    this.tokenizer.state = nextTokenizerState;
+    this.originalInsertionMode = this.insertionMode;
+    this.insertionMode = IM_TEXT;
+  }
+
+  JsValue getAdjustedCurrentElement() {
+    if (this.openElements.stackTop == 0 && !(isUndef(this.fragmentContext) || isNullish(this.fragmentContext))) {
+      return this.fragmentContext;
+    }
+    return this.openElements.current;
+  }
+
+  void findFormInFragmentContext() {
+    JsValue node = this.fragmentContext;
+    while (!(isUndef(node) || isNullish(node))) {
+      if (getTagName(node) == "form") {
+        this.formElement = node;
+        return;
+      }
+      node = getParentNode(node);
+    }
+  }
+
+  void initTokenizerForFragmentParsing() {
+    if (isUndef(this.fragmentContext) || isNullish(this.fragmentContext) || getNamespaceURI(this.fragmentContext) != NS_HTML) {
+      return;
+    }
+    int id = this.fragmentContextID;
+    if (id == TAG_TITLE || id == TAG_TEXTAREA) {
+      this.tokenizer.state = MODE_RCDATA;
+    } else if (id == TAG_STYLE || id == TAG_XMP || id == TAG_IFRAME || id == TAG_NOEMBED || id == TAG_NOFRAMES || id == TAG_NOSCRIPT) {
+      this.tokenizer.state = MODE_RAWTEXT;
+    } else if (id == TAG_SCRIPT) {
+      this.tokenizer.state = MODE_SCRIPT_DATA;
+    } else if (id == TAG_PLAINTEXT) {
+      this.tokenizer.state = MODE_PLAINTEXT;
+    }
+  }
+
+  void setDocType(JsValue token) {
+    setDocumentType(this.document, idOrEmpty(token, "name"), idOrEmpty(token, "publicId"), idOrEmpty(token, "systemId"));
+    JsValue location = JS.get(token, "location");
+    if (isUndef(location) || isNullish(location)) {
+      return;
+    }
+    JsValue kids = getChildNodes(this.document);
+    int n = JS.number(JS.get(kids, "length")).toInt();
+    int i = 0;
+    while (i < n) {
+      JsValue node = kids[i];
+      if (isDocumentTypeNode(node)) {
+        setNodeSourceCodeLocation(node, location);
+        return;
+      }
+      i = i + 1;
+    }
+  }
+
+  void attachElementToTree(JsValue element, JsValue location) {
+    if (this.sourceLoc) {
+      JsValue loc = NULL;
+      if (!(isUndef(location) || isNullish(location))) {
+        loc = JS.invoke(Object, "assign", JS.object(), location, JS.object("startTag", location));
+      }
+      setNodeSourceCodeLocation(element, loc);
+    }
+    if (this.shouldFosterParentOnInsertion()) {
+      this.fosterParentElement(element);
+      return;
+    }
+    JsValue parent = this.openElements.currentTmplContentOrNode();
+    if (isUndef(parent) || isNullish(parent)) {
+      parent = this.document;
+    }
+    appendChild(parent, element);
+  }
+
+  void appendElement(JsValue token, string namespaceURI) {
+    this.attachElementToTree(createElement(tokName(token), namespaceURI, JS.get(token, "attrs")), JS.get(token, "location"));
+  }
+
+  void insertElement(JsValue token, string namespaceURI) {
+    JsValue element = createElement(tokName(token), namespaceURI, JS.get(token, "attrs"));
+    this.attachElementToTree(element, JS.get(token, "location"));
+    this.openElements.push(element, tokId(token));
+  }
+
+  void insertFakeElement(string tagName, int tagID) {
+    JsValue element = createElement(tagName, NS_HTML, JS.array());
+    this.attachElementToTree(element, NULL);
+    this.openElements.push(element, tagID);
+  }
+
+  void insertTemplate(JsValue token) {
+    JsValue tmpl = createElement(tokName(token), NS_HTML, JS.get(token, "attrs"));
+    JsValue content = createDocumentFragment();
+    setTemplateContent(tmpl, content);
+    this.attachElementToTree(tmpl, JS.get(token, "location"));
+    this.openElements.push(tmpl, tokId(token));
+    if (this.sourceLoc) {
+      setNodeSourceCodeLocation(content, NULL);
+    }
+  }
+
+  void insertFakeRootElement() {
+    JsValue element = createElement("html", NS_HTML, JS.array());
+    if (this.sourceLoc) {
+      setNodeSourceCodeLocation(element, NULL);
+    }
+    appendChild(this.openElements.current, element);
+    this.openElements.push(element, TAG_HTML);
+  }
+
+  void appendCommentNode(JsValue token, JsValue parent) {
+    JsValue commentNode = createCommentNode(JS.string(JS.get(token, "data")));
+    appendChild(parent, commentNode);
+    if (this.sourceLoc) {
+      setNodeSourceCodeLocation(commentNode, JS.get(token, "location"));
+    }
+  }
+
+  void insertCharacters(JsValue token) {
+    JsValue parent = NULL;
+    JsValue beforeElement = NULL;
+    if (this.shouldFosterParentOnInsertion()) {
+      JsValue loc = this.findFosterParentingLocation();
+      parent = JS.get(loc, "parent");
+      beforeElement = JS.get(loc, "beforeElement");
+      if (!(isUndef(beforeElement) || isNullish(beforeElement))) {
+        insertTextBefore(parent, tokChars(token), beforeElement);
+      } else {
+        insertText(parent, tokChars(token));
+      }
+    } else {
+      parent = this.openElements.currentTmplContentOrNode();
+      insertText(parent, tokChars(token));
+    }
+    JsValue location = JS.get(token, "location");
+    if (isUndef(location) || isNullish(location)) {
+      return;
+    }
+    JsValue siblings = getChildNodes(parent);
+    int textNodeIdx = JS.number(JS.get(siblings, "length")).toInt();
+    if (!(isUndef(beforeElement) || isNullish(beforeElement))) {
+      textNodeIdx = JS.number(JS.invoke(siblings, "lastIndexOf", beforeElement)).toInt();
+    }
+    JsValue textNode = siblings[textNodeIdx - 1];
+    JsValue tnLoc = getNodeSourceCodeLocation(textNode);
+    if (!(isUndef(tnLoc) || isNullish(tnLoc))) {
+      updateNodeSourceCodeLocation(textNode, JS.object(
+        "endLine", JS.get(location, "endLine"),
+        "endCol", JS.get(location, "endCol"),
+        "endOffset", JS.get(location, "endOffset")
+      ));
+    } else if (this.sourceLoc) {
+      setNodeSourceCodeLocation(textNode, location);
+    }
+  }
+
+  void adoptNodes(JsValue donor, JsValue recipient) {
+    while (true) {
+      JsValue child = getFirstChild(donor);
+      if (isUndef(child) || isNullish(child)) {
+        return;
+      }
+      detachNode(child);
+      appendChild(recipient, child);
+    }
+  }
+
+  void setEndLocation(JsValue element, JsValue closingToken) {
+    if (isUndef(closingToken) || isNullish(closingToken)) {
+      return;
+    }
+    if (isUndef(getNodeSourceCodeLocation(element)) || isNullish(getNodeSourceCodeLocation(element))) {
+      return;
+    }
+    JsValue ctLoc = JS.get(closingToken, "location");
+    if (isUndef(ctLoc) || isNullish(ctLoc)) {
+      return;
+    }
+    string tn = getTagName(element);
+    JsValue endLoc = JS.object(
+      "endLine", JS.get(ctLoc, "startLine"),
+      "endCol", JS.get(ctLoc, "startCol"),
+      "endOffset", JS.get(ctLoc, "startOffset")
+    );
+    if (tokType(closingToken) == TOKEN_END_TAG && tn == tokName(closingToken)) {
+      endLoc = JS.object(
+        "endTag", JS.invoke(Object, "assign", JS.object(), ctLoc),
+        "endLine", JS.get(ctLoc, "endLine"),
+        "endCol", JS.get(ctLoc, "endCol"),
+        "endOffset", JS.get(ctLoc, "endOffset")
+      );
+    }
+    updateNodeSourceCodeLocation(element, endLoc);
+  }
+
+  bool shouldProcessStartTagTokenInForeignContent(JsValue token) {
+    if (!this.currentNotInHTML) {
+      return false;
+    }
+    JsValue current = this.openElements.current;
+    int currentTagId = this.openElements.currentTagId;
+    if (this.openElements.stackTop == 0 && !(isUndef(this.fragmentContext) || isNullish(this.fragmentContext))) {
+      current = this.fragmentContext;
+      currentTagId = this.fragmentContextID;
+    }
+    if (tokId(token) == TAG_SVG && getTagName(current) == "annotation-xml" && getNamespaceURI(current) == NS_MATHML) {
+      return false;
+    }
+    if (this.tokenizer.inForeignNode) {
+      return true;
+    }
+    return (tokId(token) == TAG_MGLYPH || tokId(token) == TAG_MALIGNMARK) && !this.isIntegrationPt(currentTagId, current, NS_HTML);
+  }
+
+  void processToken(JsValue token) {
+    int t = tokType(token);
+    if (t == TOKEN_CHARACTER) {
+      this.onCharacter(token);
+    } else if (t == TOKEN_NULL) {
+      this.onNullCharacter(token);
+    } else if (t == TOKEN_COMMENT) {
+      this.onComment(token);
+    } else if (t == TOKEN_DOCTYPE) {
+      this.onDoctype(token);
+    } else if (t == TOKEN_START_TAG) {
+      this.processStartTag(token);
+    } else if (t == TOKEN_END_TAG) {
+      this.onEndTag(token);
+    } else if (t == TOKEN_EOF) {
+      this.onEof(token);
+    } else if (t == TOKEN_WHITESPACE) {
+      this.onWhitespaceCharacter(token);
+    }
+  }
+
+  bool isIntegrationPt(int tid, JsValue element, JsValue foreignNS) {
+    return isIntegrationPoint(tid, getNamespaceURI(element), getAttrList(element), foreignNS);
+  }
+
+  void reconstructActiveFormattingElements() {
+    int listLength = JS.number(JS.get(this.activeFormattingElements.entries, "length")).toInt();
+    if (listLength == 0) {
+      return;
+    }
+    int endIndex = -1;
+    int i = 0;
+    while (i < listLength) {
+      JsValue entry = this.activeFormattingElements.entries[i];
+      if (JS.number(JS.get(entry, "type")).toInt() == ENTRY_MARKER || this.openElements.contains(JS.get(entry, "element"))) {
+        endIndex = i;
+        break;
+      }
+      i = i + 1;
+    }
+    int unopenIdx = listLength - 1;
+    if (endIndex != -1) {
+      unopenIdx = endIndex - 1;
+    }
+    int j = unopenIdx;
+    while (j >= 0) {
+      JsValue entry = this.activeFormattingElements.entries[j];
+      this.insertElement(JS.get(entry, "token"), getNamespaceURI(JS.get(entry, "element")));
+      JS.set(entry, "element", this.openElements.current);
+      j = j - 1;
+    }
+  }
+
+  void closeTableCell() {
+    this.openElements.generateImpliedEndTags();
+    this.openElements.popUntilTableCellPopped();
+    this.activeFormattingElements.clearToLastMarker();
+    this.insertionMode = IM_IN_ROW;
+  }
+
+  void closePElement() {
+    this.openElements.generateImpliedEndTagsWithExclusion(TAG_P);
+    this.openElements.popUntilTagNamePopped(TAG_P);
+  }
+
+  void resetInsertionMode() {
+    int i = this.openElements.stackTop;
+    while (i >= 0) {
+      int tid = this.openElements.tagAt(i);
+      if (i == 0 && !(isUndef(this.fragmentContext) || isNullish(this.fragmentContext))) {
+        tid = this.fragmentContextID;
+      }
+      if (tid == TAG_TR) {
+        this.insertionMode = IM_IN_ROW;
+        return;
+      }
+      if (tid == TAG_TBODY || tid == TAG_THEAD || tid == TAG_TFOOT) {
+        this.insertionMode = IM_IN_TABLE_BODY;
+        return;
+      }
+      if (tid == TAG_CAPTION) {
+        this.insertionMode = IM_IN_CAPTION;
+        return;
+      }
+      if (tid == TAG_COLGROUP) {
+        this.insertionMode = IM_IN_COLUMN_GROUP;
+        return;
+      }
+      if (tid == TAG_TABLE) {
+        this.insertionMode = IM_IN_TABLE;
+        return;
+      }
+      if (tid == TAG_BODY) {
+        this.insertionMode = IM_IN_BODY;
+        return;
+      }
+      if (tid == TAG_FRAMESET) {
+        this.insertionMode = IM_IN_FRAMESET;
+        return;
+      }
+      if (tid == TAG_SELECT) {
+        this.resetInsertionModeForSelect(i);
+        return;
+      }
+      if (tid == TAG_TEMPLATE) {
+        this.insertionMode = JS.number(this.tmplInsertionModeStack[0]).toInt();
+        return;
+      }
+      if (tid == TAG_HTML) {
+        if (isUndef(this.headElement) || isNullish(this.headElement)) {
+          this.insertionMode = IM_BEFORE_HEAD;
+        } else {
+          this.insertionMode = IM_AFTER_HEAD;
+        }
+        return;
+      }
+      if ((tid == TAG_TD || tid == TAG_TH) && i > 0) {
+        this.insertionMode = IM_IN_CELL;
+        return;
+      }
+      if (tid == TAG_HEAD && i > 0) {
+        this.insertionMode = IM_IN_HEAD;
+        return;
+      }
+      i = i - 1;
+    }
+    this.insertionMode = IM_IN_BODY;
+  }
+
+  void resetInsertionModeForSelect(int selectIdx) {
+    if (selectIdx > 0) {
+      int i = selectIdx - 1;
+      while (i > 0) {
+        int tn = this.openElements.tagAt(i);
+        if (tn == TAG_TEMPLATE) {
+          break;
+        }
+        if (tn == TAG_TABLE) {
+          this.insertionMode = IM_IN_SELECT_IN_TABLE;
+          return;
+        }
+        i = i - 1;
+      }
+    }
+    this.insertionMode = IM_IN_SELECT;
+  }
+
+  bool isElementCausesFosterParenting(int tn) {
+    return hasBool(tableStructure, tn);
+  }
+
+  bool shouldFosterParentOnInsertion() {
+    return this.fosterParentingEnabled && this.isElementCausesFosterParenting(this.openElements.currentTagId);
+  }
+
+  JsValue findFosterParentingLocation() {
+    int i = this.openElements.stackTop;
+    while (i >= 0) {
+      JsValue openElement = this.openElements.itemAt(i);
+      int tid = this.openElements.tagAt(i);
+      if (tid == TAG_TEMPLATE) {
+        if (getNamespaceURI(openElement) == NS_HTML) {
+          return JS.object("parent", getTemplateContent(openElement), "beforeElement", NULL);
+        }
+      } else if (tid == TAG_TABLE) {
+        JsValue parent = getParentNode(openElement);
+        if (!(isUndef(parent) || isNullish(parent))) {
+          return JS.object("parent", parent, "beforeElement", openElement);
+        }
+        return JS.object("parent", this.openElements.itemAt(i - 1), "beforeElement", NULL);
+      }
+      i = i - 1;
+    }
+    return JS.object("parent", this.openElements.itemAt(0), "beforeElement", NULL);
+  }
+
+  void fosterParentElement(JsValue element) {
+    JsValue location = this.findFosterParentingLocation();
+    JsValue beforeElement = JS.get(location, "beforeElement");
+    if (!(isUndef(beforeElement) || isNullish(beforeElement))) {
+      insertBefore(JS.get(location, "parent"), element, beforeElement);
+    } else {
+      appendChild(JS.get(location, "parent"), element);
+    }
+  }
+
+  bool isSpecialElement(JsValue element, int id) {
+    return isSpecial(getNamespaceURI(element), id);
+  }
+
+  void onCharacter(JsValue token) {
+    this.skipNextNewLine = false;
+    if (this.tokenizer.inForeignNode) {
+      this.characterInForeignContent(token);
+      return;
+    }
+    int m = this.insertionMode;
+    if (m == IM_INITIAL) {
+      this.tokenInInitialMode(token);
+    } else if (m == IM_BEFORE_HTML) {
+      this.tokenBeforeHtml(token);
+    } else if (m == IM_BEFORE_HEAD) {
+      this.tokenBeforeHead(token);
+    } else if (m == IM_IN_HEAD) {
+      this.tokenInHead(token);
+    } else if (m == IM_IN_HEAD_NO_SCRIPT) {
+      this.tokenInHeadNoScript(token);
+    } else if (m == IM_AFTER_HEAD) {
+      this.tokenAfterHead(token);
+    } else if (m == IM_IN_BODY || m == IM_IN_CAPTION || m == IM_IN_CELL || m == IM_IN_TEMPLATE) {
+      this.characterInBody(token);
+    } else if (m == IM_TEXT || m == IM_IN_SELECT || m == IM_IN_SELECT_IN_TABLE) {
+      this.insertCharacters(token);
+    } else if (m == IM_IN_TABLE || m == IM_IN_TABLE_BODY || m == IM_IN_ROW) {
+      this.characterInTable(token);
+    } else if (m == IM_IN_TABLE_TEXT) {
+      this.characterInTableText(token);
+    } else if (m == IM_IN_COLUMN_GROUP) {
+      this.tokenInColumnGroup(token);
+    } else if (m == IM_AFTER_BODY) {
+      this.tokenAfterBody(token);
+    } else if (m == IM_AFTER_AFTER_BODY) {
+      this.tokenAfterAfterBody(token);
+    }
+  }
+
+  void onNullCharacter(JsValue token) {
+    this.skipNextNewLine = false;
+    if (this.tokenizer.inForeignNode) {
+      this.nullCharacterInForeignContent(token);
+      return;
+    }
+    int m = this.insertionMode;
+    if (m == IM_INITIAL) {
+      this.tokenInInitialMode(token);
+    } else if (m == IM_BEFORE_HTML) {
+      this.tokenBeforeHtml(token);
+    } else if (m == IM_BEFORE_HEAD) {
+      this.tokenBeforeHead(token);
+    } else if (m == IM_IN_HEAD) {
+      this.tokenInHead(token);
+    } else if (m == IM_IN_HEAD_NO_SCRIPT) {
+      this.tokenInHeadNoScript(token);
+    } else if (m == IM_AFTER_HEAD) {
+      this.tokenAfterHead(token);
+    } else if (m == IM_TEXT) {
+      this.insertCharacters(token);
+    } else if (m == IM_IN_TABLE || m == IM_IN_TABLE_BODY || m == IM_IN_ROW) {
+      this.characterInTable(token);
+    } else if (m == IM_IN_COLUMN_GROUP) {
+      this.tokenInColumnGroup(token);
+    } else if (m == IM_AFTER_BODY) {
+      this.tokenAfterBody(token);
+    } else if (m == IM_AFTER_AFTER_BODY) {
+      this.tokenAfterAfterBody(token);
+    }
+  }
+
+  void onComment(JsValue token) {
+    this.skipNextNewLine = false;
+    if (this.currentNotInHTML) {
+      this.appendComment(token);
+      return;
+    }
+    int m = this.insertionMode;
+    if (m == IM_IN_TABLE_TEXT) {
+      this.tokenInTableText(token);
+    } else if (m == IM_AFTER_BODY) {
+      this.appendCommentToRootHtmlElement(token);
+    } else if (m == IM_AFTER_AFTER_BODY || m == IM_AFTER_AFTER_FRAMESET) {
+      this.appendCommentToDocument(token);
+    } else if (m != IM_TEXT) {
+      this.appendComment(token);
+    }
+  }
+
+  void onDoctype(JsValue token) {
+    this.skipNextNewLine = false;
+    int m = this.insertionMode;
+    if (m == IM_INITIAL) {
+      this.doctypeInInitialMode(token);
+    } else if (m == IM_BEFORE_HEAD || m == IM_IN_HEAD || m == IM_IN_HEAD_NO_SCRIPT || m == IM_AFTER_HEAD) {
+      this.err(token, ERR_misplacedDoctype);
+    } else if (m == IM_IN_TABLE_TEXT) {
+      this.tokenInTableText(token);
+    }
+  }
+
+  void onStartTag(JsValue token) {
+    this.skipNextNewLine = false;
+    this.currentToken = token;
+    this.processStartTag(token);
+    if (isSelfClosing(token) && !JS.get(token, "ackSelfClosing").truthy()) {
+      this.err(token, ERR_nonVoidHtmlElementStartTagWithTrailingSolidus);
+    }
+  }
+
+  void processStartTag(JsValue token) {
+    if (this.shouldProcessStartTagTokenInForeignContent(token)) {
+      this.startTagInForeignContent(token);
+    } else {
+      this.startTagOutsideForeignContent(token);
+    }
+  }
+
+  void startTagOutsideForeignContent(JsValue token) {
+    int m = this.insertionMode;
+    if (m == IM_INITIAL) {
+      this.tokenInInitialMode(token);
+    } else if (m == IM_BEFORE_HTML) {
+      this.startTagBeforeHtml(token);
+    } else if (m == IM_BEFORE_HEAD) {
+      this.startTagBeforeHead(token);
+    } else if (m == IM_IN_HEAD) {
+      this.startTagInHead(token);
+    } else if (m == IM_IN_HEAD_NO_SCRIPT) {
+      this.startTagInHeadNoScript(token);
+    } else if (m == IM_AFTER_HEAD) {
+      this.startTagAfterHead(token);
+    } else if (m == IM_IN_BODY) {
+      this.startTagInBody(token);
+    } else if (m == IM_IN_TABLE) {
+      this.startTagInTable(token);
+    } else if (m == IM_IN_TABLE_TEXT) {
+      this.tokenInTableText(token);
+    } else if (m == IM_IN_CAPTION) {
+      this.startTagInCaption(token);
+    } else if (m == IM_IN_COLUMN_GROUP) {
+      this.startTagInColumnGroup(token);
+    } else if (m == IM_IN_TABLE_BODY) {
+      this.startTagInTableBody(token);
+    } else if (m == IM_IN_ROW) {
+      this.startTagInRow(token);
+    } else if (m == IM_IN_CELL) {
+      this.startTagInCell(token);
+    } else if (m == IM_IN_SELECT) {
+      this.startTagInSelect(token);
+    } else if (m == IM_IN_SELECT_IN_TABLE) {
+      this.startTagInSelectInTable(token);
+    } else if (m == IM_IN_TEMPLATE) {
+      this.startTagInTemplate(token);
+    } else if (m == IM_AFTER_BODY) {
+      this.startTagAfterBody(token);
+    } else if (m == IM_IN_FRAMESET) {
+      this.startTagInFrameset(token);
+    } else if (m == IM_AFTER_FRAMESET) {
+      this.startTagAfterFrameset(token);
+    } else if (m == IM_AFTER_AFTER_BODY) {
+      this.startTagAfterAfterBody(token);
+    } else if (m == IM_AFTER_AFTER_FRAMESET) {
+      this.startTagAfterAfterFrameset(token);
+    }
+  }
+
+  void onEndTag(JsValue token) {
+    this.skipNextNewLine = false;
+    this.currentToken = token;
+    if (this.currentNotInHTML) {
+      this.endTagInForeignContent(token);
+    } else {
+      this.endTagOutsideForeignContent(token);
+    }
+  }
+
+  void endTagOutsideForeignContent(JsValue token) {
+    int m = this.insertionMode;
+    if (m == IM_INITIAL) {
+      this.tokenInInitialMode(token);
+    } else if (m == IM_BEFORE_HTML) {
+      this.endTagBeforeHtml(token);
+    } else if (m == IM_BEFORE_HEAD) {
+      this.endTagBeforeHead(token);
+    } else if (m == IM_IN_HEAD) {
+      this.endTagInHead(token);
+    } else if (m == IM_IN_HEAD_NO_SCRIPT) {
+      this.endTagInHeadNoScript(token);
+    } else if (m == IM_AFTER_HEAD) {
+      this.endTagAfterHead(token);
+    } else if (m == IM_IN_BODY) {
+      this.endTagInBody(token);
+    } else if (m == IM_TEXT) {
+      this.endTagInText(token);
+    } else if (m == IM_IN_TABLE) {
+      this.endTagInTable(token);
+    } else if (m == IM_IN_TABLE_TEXT) {
+      this.tokenInTableText(token);
+    } else if (m == IM_IN_CAPTION) {
+      this.endTagInCaption(token);
+    } else if (m == IM_IN_COLUMN_GROUP) {
+      this.endTagInColumnGroup(token);
+    } else if (m == IM_IN_TABLE_BODY) {
+      this.endTagInTableBody(token);
+    } else if (m == IM_IN_ROW) {
+      this.endTagInRow(token);
+    } else if (m == IM_IN_CELL) {
+      this.endTagInCell(token);
+    } else if (m == IM_IN_SELECT) {
+      this.endTagInSelect(token);
+    } else if (m == IM_IN_SELECT_IN_TABLE) {
+      this.endTagInSelectInTable(token);
+    } else if (m == IM_IN_TEMPLATE) {
+      this.endTagInTemplate(token);
+    } else if (m == IM_AFTER_BODY) {
+      this.endTagAfterBody(token);
+    } else if (m == IM_IN_FRAMESET) {
+      this.endTagInFrameset(token);
+    } else if (m == IM_AFTER_FRAMESET) {
+      this.endTagAfterFrameset(token);
+    } else if (m == IM_AFTER_AFTER_BODY) {
+      this.tokenAfterAfterBody(token);
+    }
+  }
+
+  void onEof(JsValue token) {
+    int m = this.insertionMode;
+    if (m == IM_INITIAL) {
+      this.tokenInInitialMode(token);
+    } else if (m == IM_BEFORE_HTML) {
+      this.tokenBeforeHtml(token);
+    } else if (m == IM_BEFORE_HEAD) {
+      this.tokenBeforeHead(token);
+    } else if (m == IM_IN_HEAD) {
+      this.tokenInHead(token);
+    } else if (m == IM_IN_HEAD_NO_SCRIPT) {
+      this.tokenInHeadNoScript(token);
+    } else if (m == IM_AFTER_HEAD) {
+      this.tokenAfterHead(token);
+    } else if (m == IM_IN_BODY || m == IM_IN_TABLE || m == IM_IN_CAPTION || m == IM_IN_COLUMN_GROUP || m == IM_IN_TABLE_BODY || m == IM_IN_ROW || m == IM_IN_CELL || m == IM_IN_SELECT || m == IM_IN_SELECT_IN_TABLE) {
+      this.eofInBody(token);
+    } else if (m == IM_TEXT) {
+      this.eofInText(token);
+    } else if (m == IM_IN_TABLE_TEXT) {
+      this.tokenInTableText(token);
+    } else if (m == IM_IN_TEMPLATE) {
+      this.eofInTemplate(token);
+    } else if (m == IM_AFTER_BODY || m == IM_IN_FRAMESET || m == IM_AFTER_FRAMESET || m == IM_AFTER_AFTER_BODY || m == IM_AFTER_AFTER_FRAMESET) {
+      this.stopParsing(token);
+    }
+  }
+
+  void onWhitespaceCharacter(JsValue token) {
+    if (this.skipNextNewLine) {
+      this.skipNextNewLine = false;
+      string chars = tokChars(token);
+      if (chars.charCodeAt(0) == CP_LF) {
+        if (chars.length == 1) {
+          return;
+        }
+        JS.set(token, "chars", chars.slice(1));
+      }
+    }
+    if (this.tokenizer.inForeignNode) {
+      this.insertCharacters(token);
+      return;
+    }
+    int m = this.insertionMode;
+    if (m == IM_IN_HEAD || m == IM_IN_HEAD_NO_SCRIPT || m == IM_AFTER_HEAD || m == IM_TEXT || m == IM_IN_COLUMN_GROUP || m == IM_IN_SELECT || m == IM_IN_SELECT_IN_TABLE || m == IM_IN_FRAMESET || m == IM_AFTER_FRAMESET) {
+      this.insertCharacters(token);
+    } else if (m == IM_IN_BODY || m == IM_IN_CAPTION || m == IM_IN_CELL || m == IM_IN_TEMPLATE || m == IM_AFTER_BODY || m == IM_AFTER_AFTER_BODY || m == IM_AFTER_AFTER_FRAMESET) {
+      this.whitespaceCharacterInBody(token);
+    } else if (m == IM_IN_TABLE || m == IM_IN_TABLE_BODY || m == IM_IN_ROW) {
+      this.characterInTable(token);
+    } else if (m == IM_IN_TABLE_TEXT) {
+      this.whitespaceCharacterInTableText(token);
+    }
+  }
+
+  JsValue aaObtainFormattingElementEntry(JsValue token) {
+    JsValue formattingElementEntry = this.activeFormattingElements.getElementEntryInScopeWithTagName(tokName(token));
+    if (!(isUndef(formattingElementEntry) || isNullish(formattingElementEntry))) {
+      if (!this.openElements.contains(JS.get(formattingElementEntry, "element"))) {
+        this.activeFormattingElements.removeEntry(formattingElementEntry);
+        return NULL;
+      }
+      if (!this.openElements.hasInScope(tokId(token))) {
+        return NULL;
+      }
+      return formattingElementEntry;
+    }
+    this.genericEndTagInBody(token);
+    return NULL;
+  }
+
+  JsValue aaObtainFurthestBlock(JsValue formattingElementEntry) {
+    JsValue furthestBlock = NULL;
+    int idx = this.openElements.stackTop;
+    while (idx >= 0) {
+      JsValue element = this.openElements.itemAt(idx);
+      if (JS.strictEqual(element, JS.get(formattingElementEntry, "element"))) {
+        break;
+      }
+      if (this.isSpecialElement(element, this.openElements.tagAt(idx))) {
+        furthestBlock = element;
+      }
+      idx = idx - 1;
+    }
+    if (isUndef(furthestBlock) || isNullish(furthestBlock)) {
+      int cut = idx;
+      if (cut < 0) {
+        cut = 0;
+      }
+      this.openElements.shortenToLength(cut);
+      this.activeFormattingElements.removeEntry(formattingElementEntry);
+    }
+    return furthestBlock;
+  }
+
+  JsValue aaRecreateElementFromEntry(JsValue elementEntry) {
+    string ns = getNamespaceURI(JS.get(elementEntry, "element"));
+    JsValue token = JS.get(elementEntry, "token");
+    JsValue newElement = createElement(tokName(token), ns, JS.get(token, "attrs"));
+    this.openElements.replace(JS.get(elementEntry, "element"), newElement);
+    JS.set(elementEntry, "element", newElement);
+    return newElement;
+  }
+
+  JsValue aaInnerLoop(JsValue furthestBlock, JsValue formattingElement) {
+    JsValue lastElement = furthestBlock;
+    JsValue nextElement = this.openElements.getCommonAncestor(furthestBlock);
+    JsValue element = nextElement;
+    int i = 0;
+    while (!JS.strictEqual(element, formattingElement)) {
+      nextElement = this.openElements.getCommonAncestor(element);
+      JsValue elementEntry = this.activeFormattingElements.getElementEntry(element);
+      bool hasEntry = !(isUndef(elementEntry) || isNullish(elementEntry));
+      bool counterOverflow = hasEntry && i >= AA_INNER;
+      if (!hasEntry || counterOverflow) {
+        if (counterOverflow) {
+          this.activeFormattingElements.removeEntry(elementEntry);
+        }
+        this.openElements.remove(element);
+      } else {
+        element = this.aaRecreateElementFromEntry(elementEntry);
+        if (JS.strictEqual(lastElement, furthestBlock)) {
+          this.activeFormattingElements.bookmark = elementEntry;
+        }
+        detachNode(lastElement);
+        appendChild(element, lastElement);
+        lastElement = element;
+      }
+      i = i + 1;
+      element = nextElement;
+    }
+    return lastElement;
+  }
+
+  void aaInsertLastNodeInCommonAncestor(JsValue commonAncestor, JsValue lastElement) {
+    string tn = getTagName(commonAncestor);
+    int tid = getTagID(tn);
+    if (this.isElementCausesFosterParenting(tid)) {
+      this.fosterParentElement(lastElement);
+      return;
+    }
+    JsValue ancestor = commonAncestor;
+    if (tid == TAG_TEMPLATE && getNamespaceURI(commonAncestor) == NS_HTML) {
+      ancestor = getTemplateContent(commonAncestor);
+    }
+    appendChild(ancestor, lastElement);
+  }
+
+  void aaReplaceFormattingElement(JsValue furthestBlock, JsValue formattingElementEntry) {
+    string ns = getNamespaceURI(JS.get(formattingElementEntry, "element"));
+    JsValue token = JS.get(formattingElementEntry, "token");
+    JsValue newElement = createElement(tokName(token), ns, JS.get(token, "attrs"));
+    this.adoptNodes(furthestBlock, newElement);
+    appendChild(furthestBlock, newElement);
+    this.activeFormattingElements.insertElementAfterBookmark(newElement, token);
+    this.activeFormattingElements.removeEntry(formattingElementEntry);
+    this.openElements.remove(JS.get(formattingElementEntry, "element"));
+    this.openElements.insertAfter(furthestBlock, newElement, tokId(token));
+  }
+
+  void callAdoptionAgency(JsValue token) {
+    int i = 0;
+    while (i < AA_OUTER) {
+      JsValue formattingElementEntry = this.aaObtainFormattingElementEntry(token);
+      if (isUndef(formattingElementEntry) || isNullish(formattingElementEntry)) {
+        return;
+      }
+      JsValue furthestBlock = this.aaObtainFurthestBlock(formattingElementEntry);
+      if (isUndef(furthestBlock) || isNullish(furthestBlock)) {
+        return;
+      }
+      this.activeFormattingElements.bookmark = formattingElementEntry;
+      JsValue lastElement = this.aaInnerLoop(furthestBlock, JS.get(formattingElementEntry, "element"));
+      JsValue commonAncestor = this.openElements.getCommonAncestor(JS.get(formattingElementEntry, "element"));
+      detachNode(lastElement);
+      if (!(isUndef(commonAncestor) || isNullish(commonAncestor))) {
+        this.aaInsertLastNodeInCommonAncestor(commonAncestor, lastElement);
+      }
+      this.aaReplaceFormattingElement(furthestBlock, formattingElementEntry);
+      i = i + 1;
+    }
+  }
+
+  void appendComment(JsValue token) {
+    this.appendCommentNode(token, this.openElements.currentTmplContentOrNode());
+  }
+
+  void appendCommentToRootHtmlElement(JsValue token) {
+    this.appendCommentNode(token, this.openElements.itemAt(0));
+  }
+
+  void appendCommentToDocument(JsValue token) {
+    this.appendCommentNode(token, this.document);
+  }
+
+  void stopParsing(JsValue token) {
+    this.stopped = true;
+    JsValue location = JS.get(token, "location");
+    if (isUndef(location) || isNullish(location)) {
+      return;
+    }
+    int target = 2;
+    if (!(isUndef(this.fragmentContext) || isNullish(this.fragmentContext))) {
+      target = 0;
+    }
+    int i = this.openElements.stackTop;
+    while (i >= target) {
+      this.setEndLocation(this.openElements.itemAt(i), token);
+      i = i - 1;
+    }
+    if ((isUndef(this.fragmentContext) || isNullish(this.fragmentContext)) && this.openElements.stackTop >= 0) {
+      JsValue htmlElement = this.openElements.itemAt(0);
+      JsValue htmlLocation = getNodeSourceCodeLocation(htmlElement);
+      if (!(isUndef(htmlLocation) || isNullish(htmlLocation)) && (isUndef(JS.get(htmlLocation, "endTag")) || isNullish(JS.get(htmlLocation, "endTag")))) {
+        this.setEndLocation(htmlElement, token);
+        if (this.openElements.stackTop >= 1) {
+          JsValue bodyElement = this.openElements.itemAt(1);
+          JsValue bodyLocation = getNodeSourceCodeLocation(bodyElement);
+          if (!(isUndef(bodyLocation) || isNullish(bodyLocation)) && (isUndef(JS.get(bodyLocation, "endTag")) || isNullish(JS.get(bodyLocation, "endTag")))) {
+            this.setEndLocation(bodyElement, token);
+          }
+        }
+      }
+    }
+  }
+
+  void doctypeInInitialMode(JsValue token) {
+    this.setDocType(token);
+    string mode = getDocumentMode(token);
+    if (JS.get(token, "forceQuirks").truthy()) {
+      mode = MODE_QUIRKS;
+    }
+    if (!isConforming(token)) {
+      this.err(token, ERR_nonConformingDoctype);
+    }
+    setDocumentMode(this.document, mode);
+    this.insertionMode = IM_BEFORE_HTML;
+  }
+
+  void tokenInInitialMode(JsValue token) {
+    this.errAt(token, ERR_missingDoctype, true);
+    setDocumentMode(this.document, MODE_QUIRKS);
+    this.insertionMode = IM_BEFORE_HTML;
+    this.processToken(token);
+  }
+
+  void startTagBeforeHtml(JsValue token) {
+    if (tokId(token) == TAG_HTML) {
+      this.insertElement(token, NS_HTML);
+      this.insertionMode = IM_BEFORE_HEAD;
+    } else {
+      this.tokenBeforeHtml(token);
+    }
+  }
+
+  void endTagBeforeHtml(JsValue token) {
+    int tn = tokId(token);
+    if (tn == TAG_HTML || tn == TAG_HEAD || tn == TAG_BODY || tn == TAG_BR) {
+      this.tokenBeforeHtml(token);
+    }
+  }
+
+  void tokenBeforeHtml(JsValue token) {
+    this.insertFakeRootElement();
+    this.insertionMode = IM_BEFORE_HEAD;
+    this.processToken(token);
+  }
+
+  void startTagBeforeHead(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_HTML) {
+      this.startTagInBody(token);
+    } else if (id == TAG_HEAD) {
+      this.insertElement(token, NS_HTML);
+      this.headElement = this.openElements.current;
+      this.insertionMode = IM_IN_HEAD;
+    } else {
+      this.tokenBeforeHead(token);
+    }
+  }
+
+  void endTagBeforeHead(JsValue token) {
+    int tn = tokId(token);
+    if (tn == TAG_HEAD || tn == TAG_BODY || tn == TAG_HTML || tn == TAG_BR) {
+      this.tokenBeforeHead(token);
+    } else {
+      this.err(token, ERR_endTagWithoutMatchingOpenElement);
+    }
+  }
+
+  void tokenBeforeHead(JsValue token) {
+    this.insertFakeElement("head", TAG_HEAD);
+    this.headElement = this.openElements.current;
+    this.insertionMode = IM_IN_HEAD;
+    this.processToken(token);
+  }
+
+  void startTagInHead(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_HTML) {
+      this.startTagInBody(token);
+    } else if (id == TAG_BASE || id == TAG_BASEFONT || id == TAG_BGSOUND || id == TAG_LINK || id == TAG_META) {
+      this.appendElement(token, NS_HTML);
+      ack(token);
+    } else if (id == TAG_TITLE) {
+      this.switchToTextParsing(token, MODE_RCDATA);
+    } else if (id == TAG_NOSCRIPT) {
+      if (this.scriptingEnabled) {
+        this.switchToTextParsing(token, MODE_RAWTEXT);
+      } else {
+        this.insertElement(token, NS_HTML);
+        this.insertionMode = IM_IN_HEAD_NO_SCRIPT;
+      }
+    } else if (id == TAG_NOFRAMES || id == TAG_STYLE) {
+      this.switchToTextParsing(token, MODE_RAWTEXT);
+    } else if (id == TAG_SCRIPT) {
+      this.switchToTextParsing(token, MODE_SCRIPT_DATA);
+    } else if (id == TAG_TEMPLATE) {
+      this.insertTemplate(token);
+      this.activeFormattingElements.insertMarker();
+      this.framesetOk = false;
+      this.insertionMode = IM_IN_TEMPLATE;
+      JS.invoke(this.tmplInsertionModeStack, "unshift", IM_IN_TEMPLATE);
+    } else if (id == TAG_HEAD) {
+      this.err(token, ERR_misplacedStartTagForHeadElement);
+    } else {
+      this.tokenInHead(token);
+    }
+  }
+
+  void endTagInHead(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_HEAD) {
+      this.openElements.pop();
+      this.insertionMode = IM_AFTER_HEAD;
+    } else if (id == TAG_BODY || id == TAG_BR || id == TAG_HTML) {
+      this.tokenInHead(token);
+    } else if (id == TAG_TEMPLATE) {
+      this.templateEndTagInHead(token);
+    } else {
+      this.err(token, ERR_endTagWithoutMatchingOpenElement);
+    }
+  }
+
+  void templateEndTagInHead(JsValue token) {
+    if (this.openElements.tmplCount > 0) {
+      this.openElements.generateImpliedEndTagsThoroughly();
+      if (this.openElements.currentTagId != TAG_TEMPLATE) {
+        this.err(token, ERR_closingOfElementWithOpenChildElements);
+      }
+      this.openElements.popUntilTagNamePopped(TAG_TEMPLATE);
+      this.activeFormattingElements.clearToLastMarker();
+      JS.invoke(this.tmplInsertionModeStack, "shift");
+      this.resetInsertionMode();
+    } else {
+      this.err(token, ERR_endTagWithoutMatchingOpenElement);
+    }
+  }
+
+  void tokenInHead(JsValue token) {
+    this.openElements.pop();
+    this.insertionMode = IM_AFTER_HEAD;
+    this.processToken(token);
+  }
+
+  void startTagInHeadNoScript(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_HTML) {
+      this.startTagInBody(token);
+    } else if (id == TAG_BASEFONT || id == TAG_BGSOUND || id == TAG_HEAD || id == TAG_LINK || id == TAG_META || id == TAG_NOFRAMES || id == TAG_STYLE) {
+      this.startTagInHead(token);
+    } else if (id == TAG_NOSCRIPT) {
+      this.err(token, ERR_nestedNoscriptInHead);
+    } else {
+      this.tokenInHeadNoScript(token);
+    }
+  }
+
+  void endTagInHeadNoScript(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_NOSCRIPT) {
+      this.openElements.pop();
+      this.insertionMode = IM_IN_HEAD;
+    } else if (id == TAG_BR) {
+      this.tokenInHeadNoScript(token);
+    } else {
+      this.err(token, ERR_endTagWithoutMatchingOpenElement);
+    }
+  }
+
+  void tokenInHeadNoScript(JsValue token) {
+    string errCode = ERR_disallowedContentInNoscriptInHead;
+    if (tokType(token) == TOKEN_EOF) {
+      errCode = ERR_openElementsLeftAfterEof;
+    }
+    this.err(token, errCode);
+    this.openElements.pop();
+    this.insertionMode = IM_IN_HEAD;
+    this.processToken(token);
+  }
+
+  void startTagAfterHead(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_HTML) {
+      this.startTagInBody(token);
+    } else if (id == TAG_BODY) {
+      this.insertElement(token, NS_HTML);
+      this.framesetOk = false;
+      this.insertionMode = IM_IN_BODY;
+    } else if (id == TAG_FRAMESET) {
+      this.insertElement(token, NS_HTML);
+      this.insertionMode = IM_IN_FRAMESET;
+    } else if (id == TAG_BASE || id == TAG_BASEFONT || id == TAG_BGSOUND || id == TAG_LINK || id == TAG_META || id == TAG_NOFRAMES || id == TAG_SCRIPT || id == TAG_STYLE || id == TAG_TEMPLATE || id == TAG_TITLE) {
+      this.err(token, ERR_abandonedHeadElementChild);
+      this.openElements.push(this.headElement, TAG_HEAD);
+      this.startTagInHead(token);
+      this.openElements.remove(this.headElement);
+    } else if (id == TAG_HEAD) {
+      this.err(token, ERR_misplacedStartTagForHeadElement);
+    } else {
+      this.tokenAfterHead(token);
+    }
+  }
+
+  void endTagAfterHead(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_BODY || id == TAG_HTML || id == TAG_BR) {
+      this.tokenAfterHead(token);
+    } else if (id == TAG_TEMPLATE) {
+      this.templateEndTagInHead(token);
+    } else {
+      this.err(token, ERR_endTagWithoutMatchingOpenElement);
+    }
+  }
+
+  void tokenAfterHead(JsValue token) {
+    this.insertFakeElement("body", TAG_BODY);
+    this.insertionMode = IM_IN_BODY;
+    this.modeInBody(token);
+  }
+
+  void modeInBody(JsValue token) {
+    int t = tokType(token);
+    if (t == TOKEN_CHARACTER) {
+      this.characterInBody(token);
+    } else if (t == TOKEN_WHITESPACE) {
+      this.whitespaceCharacterInBody(token);
+    } else if (t == TOKEN_COMMENT) {
+      this.appendComment(token);
+    } else if (t == TOKEN_START_TAG) {
+      this.startTagInBody(token);
+    } else if (t == TOKEN_END_TAG) {
+      this.endTagInBody(token);
+    } else if (t == TOKEN_EOF) {
+      this.eofInBody(token);
+    }
+  }
+
+  void whitespaceCharacterInBody(JsValue token) {
+    this.reconstructActiveFormattingElements();
+    this.insertCharacters(token);
+  }
+
+  void characterInBody(JsValue token) {
+    this.reconstructActiveFormattingElements();
+    this.insertCharacters(token);
+    this.framesetOk = false;
+  }
+
+  void htmlStartTagInBody(JsValue token) {
+    if (this.openElements.tmplCount == 0) {
+      adoptAttributes(this.openElements.itemAt(0), JS.get(token, "attrs"));
+    }
+  }
+
+  void bodyStartTagInBody(JsValue token) {
+    JsValue bodyElement = this.openElements.tryPeekProperlyNestedBodyElement();
+    if (!(isUndef(bodyElement) || isNullish(bodyElement)) && this.openElements.tmplCount == 0) {
+      this.framesetOk = false;
+      adoptAttributes(bodyElement, JS.get(token, "attrs"));
+    }
+  }
+
+  void framesetStartTagInBody(JsValue token) {
+    JsValue bodyElement = this.openElements.tryPeekProperlyNestedBodyElement();
+    if (this.framesetOk && !(isUndef(bodyElement) || isNullish(bodyElement))) {
+      detachNode(bodyElement);
+      this.openElements.popAllUpToHtmlElement();
+      this.insertElement(token, NS_HTML);
+      this.insertionMode = IM_IN_FRAMESET;
+    }
+  }
+
+  void addressStartTagInBody(JsValue token) {
+    if (this.openElements.hasInButtonScope(TAG_P)) {
+      this.closePElement();
+    }
+    this.insertElement(token, NS_HTML);
+  }
+
+  void numberedHeaderStartTagInBody(JsValue token) {
+    if (this.openElements.hasInButtonScope(TAG_P)) {
+      this.closePElement();
+    }
+    if (isNumberedHeader(this.openElements.currentTagId)) {
+      this.openElements.pop();
+    }
+    this.insertElement(token, NS_HTML);
+  }
+
+  void preStartTagInBody(JsValue token) {
+    if (this.openElements.hasInButtonScope(TAG_P)) {
+      this.closePElement();
+    }
+    this.insertElement(token, NS_HTML);
+    this.skipNextNewLine = true;
+    this.framesetOk = false;
+  }
+
+  void formStartTagInBody(JsValue token) {
+    bool inTemplate = this.openElements.tmplCount > 0;
+    if (isUndef(this.formElement) || isNullish(this.formElement) || inTemplate) {
+      if (this.openElements.hasInButtonScope(TAG_P)) {
+        this.closePElement();
+      }
+      this.insertElement(token, NS_HTML);
+      if (!inTemplate) {
+        this.formElement = this.openElements.current;
+      }
+    }
+  }
+
+  void listItemStartTagInBody(JsValue token) {
+    this.framesetOk = false;
+    int tn = tokId(token);
+    int i = this.openElements.stackTop;
+    while (i >= 0) {
+      int elementId = this.openElements.tagAt(i);
+      if ((tn == TAG_LI && elementId == TAG_LI) || ((tn == TAG_DD || tn == TAG_DT) && (elementId == TAG_DD || elementId == TAG_DT))) {
+        this.openElements.generateImpliedEndTagsWithExclusion(elementId);
+        this.openElements.popUntilTagNamePopped(elementId);
+        break;
+      }
+      if (elementId != TAG_ADDRESS && elementId != TAG_DIV && elementId != TAG_P && this.isSpecialElement(this.openElements.itemAt(i), elementId)) {
+        break;
+      }
+      i = i - 1;
+    }
+    if (this.openElements.hasInButtonScope(TAG_P)) {
+      this.closePElement();
+    }
+    this.insertElement(token, NS_HTML);
+  }
+
+  void plaintextStartTagInBody(JsValue token) {
+    if (this.openElements.hasInButtonScope(TAG_P)) {
+      this.closePElement();
+    }
+    this.insertElement(token, NS_HTML);
+    this.tokenizer.state = MODE_PLAINTEXT;
+  }
+
+  void buttonStartTagInBody(JsValue token) {
+    if (this.openElements.hasInScope(TAG_BUTTON)) {
+      this.openElements.generateImpliedEndTags();
+      this.openElements.popUntilTagNamePopped(TAG_BUTTON);
+    }
+    this.reconstructActiveFormattingElements();
+    this.insertElement(token, NS_HTML);
+    this.framesetOk = false;
+  }
+
+  void aStartTagInBody(JsValue token) {
+    JsValue activeElementEntry = this.activeFormattingElements.getElementEntryInScopeWithTagName("a");
+    if (!(isUndef(activeElementEntry) || isNullish(activeElementEntry))) {
+      this.callAdoptionAgency(token);
+      this.openElements.remove(JS.get(activeElementEntry, "element"));
+      this.activeFormattingElements.removeEntry(activeElementEntry);
+    }
+    this.reconstructActiveFormattingElements();
+    this.insertElement(token, NS_HTML);
+    this.activeFormattingElements.pushElement(this.openElements.current, token);
+  }
+
+  void bStartTagInBody(JsValue token) {
+    this.reconstructActiveFormattingElements();
+    this.insertElement(token, NS_HTML);
+    this.activeFormattingElements.pushElement(this.openElements.current, token);
+  }
+
+  void nobrStartTagInBody(JsValue token) {
+    this.reconstructActiveFormattingElements();
+    if (this.openElements.hasInScope(TAG_NOBR)) {
+      this.callAdoptionAgency(token);
+      this.reconstructActiveFormattingElements();
+    }
+    this.insertElement(token, NS_HTML);
+    this.activeFormattingElements.pushElement(this.openElements.current, token);
+  }
+
+  void appletStartTagInBody(JsValue token) {
+    this.reconstructActiveFormattingElements();
+    this.insertElement(token, NS_HTML);
+    this.activeFormattingElements.insertMarker();
+    this.framesetOk = false;
+  }
+
+  void tableStartTagInBody(JsValue token) {
+    if (treeGetDocumentMode(this.document) != MODE_QUIRKS && this.openElements.hasInButtonScope(TAG_P)) {
+      this.closePElement();
+    }
+    this.insertElement(token, NS_HTML);
+    this.framesetOk = false;
+    this.insertionMode = IM_IN_TABLE;
+  }
+
+  void areaStartTagInBody(JsValue token) {
+    this.reconstructActiveFormattingElements();
+    this.appendElement(token, NS_HTML);
+    this.framesetOk = false;
+    ack(token);
+  }
+
+  bool isHiddenInput(JsValue token) {
+    JsValue inputType = tokenAttr(token, ATTR_TYPE);
+    if (isUndef(inputType) || isNullish(inputType)) {
+      return false;
+    }
+    return JS.string(inputType).toLowerCase() == HIDDEN_INPUT;
+  }
+
+  void inputStartTagInBody(JsValue token) {
+    this.reconstructActiveFormattingElements();
+    this.appendElement(token, NS_HTML);
+    if (!this.isHiddenInput(token)) {
+      this.framesetOk = false;
+    }
+    ack(token);
+  }
+
+  void paramStartTagInBody(JsValue token) {
+    this.appendElement(token, NS_HTML);
+    ack(token);
+  }
+
+  void hrStartTagInBody(JsValue token) {
+    if (this.openElements.hasInButtonScope(TAG_P)) {
+      this.closePElement();
+    }
+    this.appendElement(token, NS_HTML);
+    this.framesetOk = false;
+    ack(token);
+  }
+
+  void imageStartTagInBody(JsValue token) {
+    JS.set(token, "tagName", "img");
+    JS.set(token, "tagID", TAG_IMG);
+    this.areaStartTagInBody(token);
+  }
+
+  void textareaStartTagInBody(JsValue token) {
+    this.insertElement(token, NS_HTML);
+    this.skipNextNewLine = true;
+    this.tokenizer.state = MODE_RCDATA;
+    this.originalInsertionMode = this.insertionMode;
+    this.framesetOk = false;
+    this.insertionMode = IM_TEXT;
+  }
+
+  void xmpStartTagInBody(JsValue token) {
+    if (this.openElements.hasInButtonScope(TAG_P)) {
+      this.closePElement();
+    }
+    this.reconstructActiveFormattingElements();
+    this.framesetOk = false;
+    this.switchToTextParsing(token, MODE_RAWTEXT);
+  }
+
+  void iframeStartTagInBody(JsValue token) {
+    this.framesetOk = false;
+    this.switchToTextParsing(token, MODE_RAWTEXT);
+  }
+
+  void rawTextStartTagInBody(JsValue token) {
+    this.switchToTextParsing(token, MODE_RAWTEXT);
+  }
+
+  void selectStartTagInBody(JsValue token) {
+    this.reconstructActiveFormattingElements();
+    this.insertElement(token, NS_HTML);
+    this.framesetOk = false;
+    int m = this.insertionMode;
+    if (m == IM_IN_TABLE || m == IM_IN_CAPTION || m == IM_IN_TABLE_BODY || m == IM_IN_ROW || m == IM_IN_CELL) {
+      this.insertionMode = IM_IN_SELECT_IN_TABLE;
+    } else {
+      this.insertionMode = IM_IN_SELECT;
+    }
+  }
+
+  void optgroupStartTagInBody(JsValue token) {
+    if (this.openElements.currentTagId == TAG_OPTION) {
+      this.openElements.pop();
+    }
+    this.reconstructActiveFormattingElements();
+    this.insertElement(token, NS_HTML);
+  }
+
+  void rbStartTagInBody(JsValue token) {
+    if (this.openElements.hasInScope(TAG_RUBY)) {
+      this.openElements.generateImpliedEndTags();
+    }
+    this.insertElement(token, NS_HTML);
+  }
+
+  void rtStartTagInBody(JsValue token) {
+    if (this.openElements.hasInScope(TAG_RUBY)) {
+      this.openElements.generateImpliedEndTagsWithExclusion(TAG_RTC);
+    }
+    this.insertElement(token, NS_HTML);
+  }
+
+  void mathStartTagInBody(JsValue token) {
+    this.reconstructActiveFormattingElements();
+    adjustTokenMathMLAttrs(token);
+    adjustTokenXMLAttrs(token);
+    if (isSelfClosing(token)) {
+      this.appendElement(token, NS_MATHML);
+    } else {
+      this.insertElement(token, NS_MATHML);
+    }
+    ack(token);
+  }
+
+  void svgStartTagInBody(JsValue token) {
+    this.reconstructActiveFormattingElements();
+    adjustTokenSVGAttrs(token);
+    adjustTokenXMLAttrs(token);
+    if (isSelfClosing(token)) {
+      this.appendElement(token, NS_SVG);
+    } else {
+      this.insertElement(token, NS_SVG);
+    }
+    ack(token);
+  }
+
+  void genericStartTagInBody(JsValue token) {
+    this.reconstructActiveFormattingElements();
+    this.insertElement(token, NS_HTML);
+  }
+
+  void startTagInBody(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_I || id == TAG_S || id == TAG_B || id == TAG_U || id == TAG_EM || id == TAG_TT || id == TAG_BIG || id == TAG_CODE || id == TAG_FONT || id == TAG_SMALL || id == TAG_STRIKE || id == TAG_STRONG) {
+      this.bStartTagInBody(token);
+    } else if (id == TAG_A) {
+      this.aStartTagInBody(token);
+    } else if (id == TAG_H1 || id == TAG_H2 || id == TAG_H3 || id == TAG_H4 || id == TAG_H5 || id == TAG_H6) {
+      this.numberedHeaderStartTagInBody(token);
+    } else if (id == TAG_P || id == TAG_DL || id == TAG_OL || id == TAG_UL || id == TAG_DIV || id == TAG_DIR || id == TAG_NAV || id == TAG_MAIN || id == TAG_MENU || id == TAG_ASIDE || id == TAG_CENTER || id == TAG_FIGURE || id == TAG_FOOTER || id == TAG_HEADER || id == TAG_HGROUP || id == TAG_DIALOG || id == TAG_DETAILS || id == TAG_ADDRESS || id == TAG_ARTICLE || id == TAG_SEARCH || id == TAG_SECTION || id == TAG_SUMMARY || id == TAG_FIELDSET || id == TAG_BLOCKQUOTE || id == TAG_FIGCAPTION) {
+      this.addressStartTagInBody(token);
+    } else if (id == TAG_LI || id == TAG_DD || id == TAG_DT) {
+      this.listItemStartTagInBody(token);
+    } else if (id == TAG_BR || id == TAG_IMG || id == TAG_WBR || id == TAG_AREA || id == TAG_EMBED || id == TAG_KEYGEN) {
+      this.areaStartTagInBody(token);
+    } else if (id == TAG_HR) {
+      this.hrStartTagInBody(token);
+    } else if (id == TAG_RB || id == TAG_RTC) {
+      this.rbStartTagInBody(token);
+    } else if (id == TAG_RT || id == TAG_RP) {
+      this.rtStartTagInBody(token);
+    } else if (id == TAG_PRE || id == TAG_LISTING) {
+      this.preStartTagInBody(token);
+    } else if (id == TAG_XMP) {
+      this.xmpStartTagInBody(token);
+    } else if (id == TAG_SVG) {
+      this.svgStartTagInBody(token);
+    } else if (id == TAG_HTML) {
+      this.htmlStartTagInBody(token);
+    } else if (id == TAG_BASE || id == TAG_LINK || id == TAG_META || id == TAG_STYLE || id == TAG_TITLE || id == TAG_SCRIPT || id == TAG_BGSOUND || id == TAG_BASEFONT || id == TAG_TEMPLATE) {
+      this.startTagInHead(token);
+    } else if (id == TAG_BODY) {
+      this.bodyStartTagInBody(token);
+    } else if (id == TAG_FORM) {
+      this.formStartTagInBody(token);
+    } else if (id == TAG_NOBR) {
+      this.nobrStartTagInBody(token);
+    } else if (id == TAG_MATH) {
+      this.mathStartTagInBody(token);
+    } else if (id == TAG_TABLE) {
+      this.tableStartTagInBody(token);
+    } else if (id == TAG_INPUT) {
+      this.inputStartTagInBody(token);
+    } else if (id == TAG_PARAM || id == TAG_TRACK || id == TAG_SOURCE) {
+      this.paramStartTagInBody(token);
+    } else if (id == TAG_IMAGE) {
+      this.imageStartTagInBody(token);
+    } else if (id == TAG_BUTTON) {
+      this.buttonStartTagInBody(token);
+    } else if (id == TAG_APPLET || id == TAG_OBJECT || id == TAG_MARQUEE) {
+      this.appletStartTagInBody(token);
+    } else if (id == TAG_IFRAME) {
+      this.iframeStartTagInBody(token);
+    } else if (id == TAG_SELECT) {
+      this.selectStartTagInBody(token);
+    } else if (id == TAG_OPTION || id == TAG_OPTGROUP) {
+      this.optgroupStartTagInBody(token);
+    } else if (id == TAG_NOEMBED || id == TAG_NOFRAMES) {
+      this.rawTextStartTagInBody(token);
+    } else if (id == TAG_FRAMESET) {
+      this.framesetStartTagInBody(token);
+    } else if (id == TAG_TEXTAREA) {
+      this.textareaStartTagInBody(token);
+    } else if (id == TAG_NOSCRIPT) {
+      if (this.scriptingEnabled) {
+        this.rawTextStartTagInBody(token);
+      } else {
+        this.genericStartTagInBody(token);
+      }
+    } else if (id == TAG_PLAINTEXT) {
+      this.plaintextStartTagInBody(token);
+    } else if (id == TAG_COL || id == TAG_TH || id == TAG_TD || id == TAG_TR || id == TAG_HEAD || id == TAG_FRAME || id == TAG_TBODY || id == TAG_TFOOT || id == TAG_THEAD || id == TAG_CAPTION || id == TAG_COLGROUP) {
+      return;
+    } else {
+      this.genericStartTagInBody(token);
+    }
+  }
+
+  void bodyEndTagInBody(JsValue token) {
+    if (this.openElements.hasInScope(TAG_BODY)) {
+      this.insertionMode = IM_AFTER_BODY;
+      if (this.sourceLoc) {
+        JsValue bodyElement = this.openElements.tryPeekProperlyNestedBodyElement();
+        if (!(isUndef(bodyElement) || isNullish(bodyElement))) {
+          this.setEndLocation(bodyElement, token);
+        }
+      }
+    }
+  }
+
+  void htmlEndTagInBody(JsValue token) {
+    if (this.openElements.hasInScope(TAG_BODY)) {
+      this.insertionMode = IM_AFTER_BODY;
+      this.endTagAfterBody(token);
+    }
+  }
+
+  void addressEndTagInBody(JsValue token) {
+    int tn = tokId(token);
+    if (this.openElements.hasInScope(tn)) {
+      this.openElements.generateImpliedEndTags();
+      this.openElements.popUntilTagNamePopped(tn);
+    }
+  }
+
+  void formEndTagInBody() {
+    bool inTemplate = this.openElements.tmplCount > 0;
+    JsValue formElement = this.formElement;
+    if (!inTemplate) {
+      this.formElement = NULL;
+    }
+    if ((!(isUndef(formElement) || isNullish(formElement)) || inTemplate) && this.openElements.hasInScope(TAG_FORM)) {
+      this.openElements.generateImpliedEndTags();
+      if (inTemplate) {
+        this.openElements.popUntilTagNamePopped(TAG_FORM);
+      } else if (!(isUndef(formElement) || isNullish(formElement))) {
+        this.openElements.remove(formElement);
+      }
+    }
+  }
+
+  void pEndTagInBody() {
+    if (!this.openElements.hasInButtonScope(TAG_P)) {
+      this.insertFakeElement("p", TAG_P);
+    }
+    this.closePElement();
+  }
+
+  void liEndTagInBody() {
+    if (this.openElements.hasInListItemScope(TAG_LI)) {
+      this.openElements.generateImpliedEndTagsWithExclusion(TAG_LI);
+      this.openElements.popUntilTagNamePopped(TAG_LI);
+    }
+  }
+
+  void ddEndTagInBody(JsValue token) {
+    int tn = tokId(token);
+    if (this.openElements.hasInScope(tn)) {
+      this.openElements.generateImpliedEndTagsWithExclusion(tn);
+      this.openElements.popUntilTagNamePopped(tn);
+    }
+  }
+
+  void numberedHeaderEndTagInBody() {
+    if (this.openElements.hasNumberedHeaderInScope()) {
+      this.openElements.generateImpliedEndTags();
+      this.openElements.popUntilNumberedHeaderPopped();
+    }
+  }
+
+  void appletEndTagInBody(JsValue token) {
+    int tn = tokId(token);
+    if (this.openElements.hasInScope(tn)) {
+      this.openElements.generateImpliedEndTags();
+      this.openElements.popUntilTagNamePopped(tn);
+      this.activeFormattingElements.clearToLastMarker();
+    }
+  }
+
+  void brEndTagInBody() {
+    this.reconstructActiveFormattingElements();
+    this.insertFakeElement("br", TAG_BR);
+    this.openElements.pop();
+    this.framesetOk = false;
+  }
+
+  void genericEndTagInBody(JsValue token) {
+    string tn = tokName(token);
+    int tid = tokId(token);
+    int i = this.openElements.stackTop;
+    while (i > 0) {
+      JsValue element = this.openElements.itemAt(i);
+      int elementId = this.openElements.tagAt(i);
+      if (tid == elementId && (tid != TAG_UNKNOWN || getTagName(element) == tn)) {
+        this.openElements.generateImpliedEndTagsWithExclusion(tid);
+        if (this.openElements.stackTop >= i) {
+          this.openElements.shortenToLength(i);
+        }
+        return;
+      }
+      if (this.isSpecialElement(element, elementId)) {
+        return;
+      }
+      i = i - 1;
+    }
+  }
+
+  void endTagInBody(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_A || id == TAG_B || id == TAG_I || id == TAG_S || id == TAG_U || id == TAG_EM || id == TAG_TT || id == TAG_BIG || id == TAG_CODE || id == TAG_FONT || id == TAG_NOBR || id == TAG_SMALL || id == TAG_STRIKE || id == TAG_STRONG) {
+      this.callAdoptionAgency(token);
+    } else if (id == TAG_P) {
+      this.pEndTagInBody();
+    } else if (id == TAG_DL || id == TAG_UL || id == TAG_OL || id == TAG_DIR || id == TAG_DIV || id == TAG_NAV || id == TAG_PRE || id == TAG_MAIN || id == TAG_MENU || id == TAG_ASIDE || id == TAG_BUTTON || id == TAG_CENTER || id == TAG_FIGURE || id == TAG_FOOTER || id == TAG_HEADER || id == TAG_HGROUP || id == TAG_DIALOG || id == TAG_ADDRESS || id == TAG_ARTICLE || id == TAG_DETAILS || id == TAG_SEARCH || id == TAG_SECTION || id == TAG_SUMMARY || id == TAG_LISTING || id == TAG_FIELDSET || id == TAG_BLOCKQUOTE || id == TAG_FIGCAPTION) {
+      this.addressEndTagInBody(token);
+    } else if (id == TAG_LI) {
+      this.liEndTagInBody();
+    } else if (id == TAG_DD || id == TAG_DT) {
+      this.ddEndTagInBody(token);
+    } else if (id == TAG_H1 || id == TAG_H2 || id == TAG_H3 || id == TAG_H4 || id == TAG_H5 || id == TAG_H6) {
+      this.numberedHeaderEndTagInBody();
+    } else if (id == TAG_BR) {
+      this.brEndTagInBody();
+    } else if (id == TAG_BODY) {
+      this.bodyEndTagInBody(token);
+    } else if (id == TAG_HTML) {
+      this.htmlEndTagInBody(token);
+    } else if (id == TAG_FORM) {
+      this.formEndTagInBody();
+    } else if (id == TAG_APPLET || id == TAG_OBJECT || id == TAG_MARQUEE) {
+      this.appletEndTagInBody(token);
+    } else if (id == TAG_TEMPLATE) {
+      this.templateEndTagInHead(token);
+    } else {
+      this.genericEndTagInBody(token);
+    }
+  }
+
+  void eofInBody(JsValue token) {
+    if (JS.number(JS.get(this.tmplInsertionModeStack, "length")).toInt() > 0) {
+      this.eofInTemplate(token);
+    } else {
+      this.stopParsing(token);
+    }
+  }
+
+  void endTagInText(JsValue token) {
+    if (tokId(token) == TAG_SCRIPT && !(isUndef(this.scriptHandler) || isNullish(this.scriptHandler))) {
+      JS.call(this.scriptHandler, this, this.openElements.current);
+    }
+    this.openElements.pop();
+    this.insertionMode = this.originalInsertionMode;
+  }
+
+  void eofInText(JsValue token) {
+    this.err(token, ERR_eofInElementThatCanContainOnlyText);
+    this.openElements.pop();
+    this.insertionMode = this.originalInsertionMode;
+    this.onEof(token);
+  }
+
+  void characterInTable(JsValue token) {
+    if (hasBool(tableStructure, this.openElements.currentTagId)) {
+      JS.set(this.pendingCharacterTokens, "length", 0);
+      this.hasNonWhitespacePendingCharacterToken = false;
+      this.originalInsertionMode = this.insertionMode;
+      this.insertionMode = IM_IN_TABLE_TEXT;
+      int t = tokType(token);
+      if (t == TOKEN_CHARACTER) {
+        this.characterInTableText(token);
+      } else if (t == TOKEN_WHITESPACE) {
+        this.whitespaceCharacterInTableText(token);
+      }
+    } else {
+      this.tokenInTable(token);
+    }
+  }
+
+  void captionStartTagInTable(JsValue token) {
+    this.openElements.clearBackToTableContext();
+    this.activeFormattingElements.insertMarker();
+    this.insertElement(token, NS_HTML);
+    this.insertionMode = IM_IN_CAPTION;
+  }
+
+  void colgroupStartTagInTable(JsValue token) {
+    this.openElements.clearBackToTableContext();
+    this.insertElement(token, NS_HTML);
+    this.insertionMode = IM_IN_COLUMN_GROUP;
+  }
+
+  void colStartTagInTable(JsValue token) {
+    this.openElements.clearBackToTableContext();
+    this.insertFakeElement("colgroup", TAG_COLGROUP);
+    this.insertionMode = IM_IN_COLUMN_GROUP;
+    this.startTagInColumnGroup(token);
+  }
+
+  void tbodyStartTagInTable(JsValue token) {
+    this.openElements.clearBackToTableContext();
+    this.insertElement(token, NS_HTML);
+    this.insertionMode = IM_IN_TABLE_BODY;
+  }
+
+  void tdStartTagInTable(JsValue token) {
+    this.openElements.clearBackToTableContext();
+    this.insertFakeElement("tbody", TAG_TBODY);
+    this.insertionMode = IM_IN_TABLE_BODY;
+    this.startTagInTableBody(token);
+  }
+
+  void tableStartTagInTable(JsValue token) {
+    if (this.openElements.hasInTableScope(TAG_TABLE)) {
+      this.openElements.popUntilTagNamePopped(TAG_TABLE);
+      this.resetInsertionMode();
+      this.processStartTag(token);
+    }
+  }
+
+  void inputStartTagInTable(JsValue token) {
+    if (this.isHiddenInput(token)) {
+      this.appendElement(token, NS_HTML);
+    } else {
+      this.tokenInTable(token);
+    }
+    ack(token);
+  }
+
+  void formStartTagInTable(JsValue token) {
+    if ((isUndef(this.formElement) || isNullish(this.formElement)) && this.openElements.tmplCount == 0) {
+      this.insertElement(token, NS_HTML);
+      this.formElement = this.openElements.current;
+      this.openElements.pop();
+    }
+  }
+
+  void startTagInTable(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_TD || id == TAG_TH || id == TAG_TR) {
+      this.tdStartTagInTable(token);
+    } else if (id == TAG_STYLE || id == TAG_SCRIPT || id == TAG_TEMPLATE) {
+      this.startTagInHead(token);
+    } else if (id == TAG_COL) {
+      this.colStartTagInTable(token);
+    } else if (id == TAG_FORM) {
+      this.formStartTagInTable(token);
+    } else if (id == TAG_TABLE) {
+      this.tableStartTagInTable(token);
+    } else if (id == TAG_TBODY || id == TAG_TFOOT || id == TAG_THEAD) {
+      this.tbodyStartTagInTable(token);
+    } else if (id == TAG_INPUT) {
+      this.inputStartTagInTable(token);
+    } else if (id == TAG_CAPTION) {
+      this.captionStartTagInTable(token);
+    } else if (id == TAG_COLGROUP) {
+      this.colgroupStartTagInTable(token);
+    } else {
+      this.tokenInTable(token);
+    }
+  }
+
+  void endTagInTable(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_TABLE) {
+      if (this.openElements.hasInTableScope(TAG_TABLE)) {
+        this.openElements.popUntilTagNamePopped(TAG_TABLE);
+        this.resetInsertionMode();
+      }
+    } else if (id == TAG_TEMPLATE) {
+      this.templateEndTagInHead(token);
+    } else if (id == TAG_BODY || id == TAG_CAPTION || id == TAG_COL || id == TAG_COLGROUP || id == TAG_HTML || id == TAG_TBODY || id == TAG_TD || id == TAG_TFOOT || id == TAG_TH || id == TAG_THEAD || id == TAG_TR) {
+      return;
+    } else {
+      this.tokenInTable(token);
+    }
+  }
+
+  void tokenInTable(JsValue token) {
+    bool saved = this.fosterParentingEnabled;
+    this.fosterParentingEnabled = true;
+    this.modeInBody(token);
+    this.fosterParentingEnabled = saved;
+  }
+
+  void whitespaceCharacterInTableText(JsValue token) {
+    JS.push(this.pendingCharacterTokens, token);
+  }
+
+  void characterInTableText(JsValue token) {
+    JS.push(this.pendingCharacterTokens, token);
+    this.hasNonWhitespacePendingCharacterToken = true;
+  }
+
+  void tokenInTableText(JsValue token) {
+    int n = JS.number(JS.get(this.pendingCharacterTokens, "length")).toInt();
+    int i = 0;
+    if (this.hasNonWhitespacePendingCharacterToken) {
+      while (i < n) {
+        this.tokenInTable(this.pendingCharacterTokens[i]);
+        i = i + 1;
+      }
+    } else {
+      while (i < n) {
+        this.insertCharacters(this.pendingCharacterTokens[i]);
+        i = i + 1;
+      }
+    }
+    this.insertionMode = this.originalInsertionMode;
+    this.processToken(token);
+  }
+
+  void startTagInCaption(JsValue token) {
+    if (hasBool(tableVoid, tokId(token))) {
+      if (this.openElements.hasInTableScope(TAG_CAPTION)) {
+        this.openElements.generateImpliedEndTags();
+        this.openElements.popUntilTagNamePopped(TAG_CAPTION);
+        this.activeFormattingElements.clearToLastMarker();
+        this.insertionMode = IM_IN_TABLE;
+        this.startTagInTable(token);
+      }
+    } else {
+      this.startTagInBody(token);
+    }
+  }
+
+  void endTagInCaption(JsValue token) {
+    int tn = tokId(token);
+    if (tn == TAG_CAPTION || tn == TAG_TABLE) {
+      if (this.openElements.hasInTableScope(TAG_CAPTION)) {
+        this.openElements.generateImpliedEndTags();
+        this.openElements.popUntilTagNamePopped(TAG_CAPTION);
+        this.activeFormattingElements.clearToLastMarker();
+        this.insertionMode = IM_IN_TABLE;
+        if (tn == TAG_TABLE) {
+          this.endTagInTable(token);
+        }
+      }
+    } else if (tn == TAG_BODY || tn == TAG_COL || tn == TAG_COLGROUP || tn == TAG_HTML || tn == TAG_TBODY || tn == TAG_TD || tn == TAG_TFOOT || tn == TAG_TH || tn == TAG_THEAD || tn == TAG_TR) {
+      return;
+    } else {
+      this.endTagInBody(token);
+    }
+  }
+
+  void startTagInColumnGroup(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_HTML) {
+      this.startTagInBody(token);
+    } else if (id == TAG_COL) {
+      this.appendElement(token, NS_HTML);
+      ack(token);
+    } else if (id == TAG_TEMPLATE) {
+      this.startTagInHead(token);
+    } else {
+      this.tokenInColumnGroup(token);
+    }
+  }
+
+  void endTagInColumnGroup(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_COLGROUP) {
+      if (this.openElements.currentTagId == TAG_COLGROUP) {
+        this.openElements.pop();
+        this.insertionMode = IM_IN_TABLE;
+      }
+    } else if (id == TAG_TEMPLATE) {
+      this.templateEndTagInHead(token);
+    } else if (id != TAG_COL) {
+      this.tokenInColumnGroup(token);
+    }
+  }
+
+  void tokenInColumnGroup(JsValue token) {
+    if (this.openElements.currentTagId == TAG_COLGROUP) {
+      this.openElements.pop();
+      this.insertionMode = IM_IN_TABLE;
+      this.processToken(token);
+    }
+  }
+
+  void startTagInTableBody(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_TR) {
+      this.openElements.clearBackToTableBodyContext();
+      this.insertElement(token, NS_HTML);
+      this.insertionMode = IM_IN_ROW;
+    } else if (id == TAG_TH || id == TAG_TD) {
+      this.openElements.clearBackToTableBodyContext();
+      this.insertFakeElement("tr", TAG_TR);
+      this.insertionMode = IM_IN_ROW;
+      this.startTagInRow(token);
+    } else if (id == TAG_CAPTION || id == TAG_COL || id == TAG_COLGROUP || id == TAG_TBODY || id == TAG_TFOOT || id == TAG_THEAD) {
+      if (this.openElements.hasTableBodyContextInTableScope()) {
+        this.openElements.clearBackToTableBodyContext();
+        this.openElements.pop();
+        this.insertionMode = IM_IN_TABLE;
+        this.startTagInTable(token);
+      }
+    } else {
+      this.startTagInTable(token);
+    }
+  }
+
+  void endTagInTableBody(JsValue token) {
+    int tn = tokId(token);
+    if (tn == TAG_TBODY || tn == TAG_TFOOT || tn == TAG_THEAD) {
+      if (this.openElements.hasInTableScope(tn)) {
+        this.openElements.clearBackToTableBodyContext();
+        this.openElements.pop();
+        this.insertionMode = IM_IN_TABLE;
+      }
+    } else if (tn == TAG_TABLE) {
+      if (this.openElements.hasTableBodyContextInTableScope()) {
+        this.openElements.clearBackToTableBodyContext();
+        this.openElements.pop();
+        this.insertionMode = IM_IN_TABLE;
+        this.endTagInTable(token);
+      }
+    } else if (tn == TAG_BODY || tn == TAG_CAPTION || tn == TAG_COL || tn == TAG_COLGROUP || tn == TAG_HTML || tn == TAG_TD || tn == TAG_TH || tn == TAG_TR) {
+      return;
+    } else {
+      this.endTagInTable(token);
+    }
+  }
+
+  void startTagInRow(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_TH || id == TAG_TD) {
+      this.openElements.clearBackToTableRowContext();
+      this.insertElement(token, NS_HTML);
+      this.insertionMode = IM_IN_CELL;
+      this.activeFormattingElements.insertMarker();
+    } else if (id == TAG_CAPTION || id == TAG_COL || id == TAG_COLGROUP || id == TAG_TBODY || id == TAG_TFOOT || id == TAG_THEAD || id == TAG_TR) {
+      if (this.openElements.hasInTableScope(TAG_TR)) {
+        this.openElements.clearBackToTableRowContext();
+        this.openElements.pop();
+        this.insertionMode = IM_IN_TABLE_BODY;
+        this.startTagInTableBody(token);
+      }
+    } else {
+      this.startTagInTable(token);
+    }
+  }
+
+  void endTagInRow(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_TR) {
+      if (this.openElements.hasInTableScope(TAG_TR)) {
+        this.openElements.clearBackToTableRowContext();
+        this.openElements.pop();
+        this.insertionMode = IM_IN_TABLE_BODY;
+      }
+    } else if (id == TAG_TABLE) {
+      if (this.openElements.hasInTableScope(TAG_TR)) {
+        this.openElements.clearBackToTableRowContext();
+        this.openElements.pop();
+        this.insertionMode = IM_IN_TABLE_BODY;
+        this.endTagInTableBody(token);
+      }
+    } else if (id == TAG_TBODY || id == TAG_TFOOT || id == TAG_THEAD) {
+      if (this.openElements.hasInTableScope(tokId(token)) || this.openElements.hasInTableScope(TAG_TR)) {
+        this.openElements.clearBackToTableRowContext();
+        this.openElements.pop();
+        this.insertionMode = IM_IN_TABLE_BODY;
+        this.endTagInTableBody(token);
+      }
+    } else if (id == TAG_BODY || id == TAG_CAPTION || id == TAG_COL || id == TAG_COLGROUP || id == TAG_HTML || id == TAG_TD || id == TAG_TH) {
+      return;
+    } else {
+      this.endTagInTable(token);
+    }
+  }
+
+  void startTagInCell(JsValue token) {
+    if (hasBool(tableVoid, tokId(token))) {
+      if (this.openElements.hasInTableScope(TAG_TD) || this.openElements.hasInTableScope(TAG_TH)) {
+        this.closeTableCell();
+        this.startTagInRow(token);
+      }
+    } else {
+      this.startTagInBody(token);
+    }
+  }
+
+  void endTagInCell(JsValue token) {
+    int tn = tokId(token);
+    if (tn == TAG_TD || tn == TAG_TH) {
+      if (this.openElements.hasInTableScope(tn)) {
+        this.openElements.generateImpliedEndTags();
+        this.openElements.popUntilTagNamePopped(tn);
+        this.activeFormattingElements.clearToLastMarker();
+        this.insertionMode = IM_IN_ROW;
+      }
+    } else if (tn == TAG_TABLE || tn == TAG_TBODY || tn == TAG_TFOOT || tn == TAG_THEAD || tn == TAG_TR) {
+      if (this.openElements.hasInTableScope(tn)) {
+        this.closeTableCell();
+        this.endTagInRow(token);
+      }
+    } else if (tn == TAG_BODY || tn == TAG_CAPTION || tn == TAG_COL || tn == TAG_COLGROUP || tn == TAG_HTML) {
+      return;
+    } else {
+      this.endTagInBody(token);
+    }
+  }
+
+  void startTagInSelect(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_HTML) {
+      this.startTagInBody(token);
+    } else if (id == TAG_OPTION) {
+      if (this.openElements.currentTagId == TAG_OPTION) {
+        this.openElements.pop();
+      }
+      this.insertElement(token, NS_HTML);
+    } else if (id == TAG_OPTGROUP) {
+      if (this.openElements.currentTagId == TAG_OPTION) {
+        this.openElements.pop();
+      }
+      if (this.openElements.currentTagId == TAG_OPTGROUP) {
+        this.openElements.pop();
+      }
+      this.insertElement(token, NS_HTML);
+    } else if (id == TAG_HR) {
+      if (this.openElements.currentTagId == TAG_OPTION) {
+        this.openElements.pop();
+      }
+      if (this.openElements.currentTagId == TAG_OPTGROUP) {
+        this.openElements.pop();
+      }
+      this.appendElement(token, NS_HTML);
+      ack(token);
+    } else if (id == TAG_INPUT || id == TAG_KEYGEN || id == TAG_TEXTAREA || id == TAG_SELECT) {
+      if (this.openElements.hasInSelectScope(TAG_SELECT)) {
+        this.openElements.popUntilTagNamePopped(TAG_SELECT);
+        this.resetInsertionMode();
+        if (id != TAG_SELECT) {
+          this.processStartTag(token);
+        }
+      }
+    } else if (id == TAG_SCRIPT || id == TAG_TEMPLATE) {
+      this.startTagInHead(token);
+    }
+  }
+
+  void endTagInSelect(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_OPTGROUP) {
+      if (this.openElements.stackTop > 0 && this.openElements.currentTagId == TAG_OPTION && this.openElements.tagAt(this.openElements.stackTop - 1) == TAG_OPTGROUP) {
+        this.openElements.pop();
+      }
+      if (this.openElements.currentTagId == TAG_OPTGROUP) {
+        this.openElements.pop();
+      }
+    } else if (id == TAG_OPTION) {
+      if (this.openElements.currentTagId == TAG_OPTION) {
+        this.openElements.pop();
+      }
+    } else if (id == TAG_SELECT) {
+      if (this.openElements.hasInSelectScope(TAG_SELECT)) {
+        this.openElements.popUntilTagNamePopped(TAG_SELECT);
+        this.resetInsertionMode();
+      }
+    } else if (id == TAG_TEMPLATE) {
+      this.templateEndTagInHead(token);
+    }
+  }
+
+  void startTagInSelectInTable(JsValue token) {
+    int tn = tokId(token);
+    if (tn == TAG_CAPTION || tn == TAG_TABLE || tn == TAG_TBODY || tn == TAG_TFOOT || tn == TAG_THEAD || tn == TAG_TR || tn == TAG_TD || tn == TAG_TH) {
+      this.openElements.popUntilTagNamePopped(TAG_SELECT);
+      this.resetInsertionMode();
+      this.processStartTag(token);
+    } else {
+      this.startTagInSelect(token);
+    }
+  }
+
+  void endTagInSelectInTable(JsValue token) {
+    int tn = tokId(token);
+    if (tn == TAG_CAPTION || tn == TAG_TABLE || tn == TAG_TBODY || tn == TAG_TFOOT || tn == TAG_THEAD || tn == TAG_TR || tn == TAG_TD || tn == TAG_TH) {
+      if (this.openElements.hasInTableScope(tn)) {
+        this.openElements.popUntilTagNamePopped(TAG_SELECT);
+        this.resetInsertionMode();
+        this.onEndTag(token);
+      }
+    } else {
+      this.endTagInSelect(token);
+    }
+  }
+
+  void startTagInTemplate(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_BASE || id == TAG_BASEFONT || id == TAG_BGSOUND || id == TAG_LINK || id == TAG_META || id == TAG_NOFRAMES || id == TAG_SCRIPT || id == TAG_STYLE || id == TAG_TEMPLATE || id == TAG_TITLE) {
+      this.startTagInHead(token);
+    } else if (id == TAG_CAPTION || id == TAG_COLGROUP || id == TAG_TBODY || id == TAG_TFOOT || id == TAG_THEAD) {
+      setIndex(this.tmplInsertionModeStack, 0, IM_IN_TABLE);
+      this.insertionMode = IM_IN_TABLE;
+      this.startTagInTable(token);
+    } else if (id == TAG_COL) {
+      setIndex(this.tmplInsertionModeStack, 0, IM_IN_COLUMN_GROUP);
+      this.insertionMode = IM_IN_COLUMN_GROUP;
+      this.startTagInColumnGroup(token);
+    } else if (id == TAG_TR) {
+      setIndex(this.tmplInsertionModeStack, 0, IM_IN_TABLE_BODY);
+      this.insertionMode = IM_IN_TABLE_BODY;
+      this.startTagInTableBody(token);
+    } else if (id == TAG_TD || id == TAG_TH) {
+      setIndex(this.tmplInsertionModeStack, 0, IM_IN_ROW);
+      this.insertionMode = IM_IN_ROW;
+      this.startTagInRow(token);
+    } else {
+      setIndex(this.tmplInsertionModeStack, 0, IM_IN_BODY);
+      this.insertionMode = IM_IN_BODY;
+      this.startTagInBody(token);
+    }
+  }
+
+  void endTagInTemplate(JsValue token) {
+    if (tokId(token) == TAG_TEMPLATE) {
+      this.templateEndTagInHead(token);
+    }
+  }
+
+  void eofInTemplate(JsValue token) {
+    if (this.openElements.tmplCount > 0) {
+      this.openElements.popUntilTagNamePopped(TAG_TEMPLATE);
+      this.activeFormattingElements.clearToLastMarker();
+      JS.invoke(this.tmplInsertionModeStack, "shift");
+      this.resetInsertionMode();
+      this.onEof(token);
+    } else {
+      this.stopParsing(token);
+    }
+  }
+
+  void startTagAfterBody(JsValue token) {
+    if (tokId(token) == TAG_HTML) {
+      this.startTagInBody(token);
+    } else {
+      this.tokenAfterBody(token);
+    }
+  }
+
+  void endTagAfterBody(JsValue token) {
+    if (tokId(token) == TAG_HTML) {
+      if (isUndef(this.fragmentContext) || isNullish(this.fragmentContext)) {
+        this.insertionMode = IM_AFTER_AFTER_BODY;
+      }
+      if (this.sourceLoc && this.openElements.tagAt(0) == TAG_HTML) {
+        this.setEndLocation(this.openElements.itemAt(0), token);
+        JsValue bodyElement = this.openElements.itemAt(1);
+        if (!(isUndef(bodyElement) || isNullish(bodyElement))) {
+          JsValue bodyLocation = getNodeSourceCodeLocation(bodyElement);
+          if (!(isUndef(bodyLocation) || isNullish(bodyLocation)) && (isUndef(JS.get(bodyLocation, "endTag")) || isNullish(JS.get(bodyLocation, "endTag")))) {
+            this.setEndLocation(bodyElement, token);
+          }
+        }
+      }
+    } else {
+      this.tokenAfterBody(token);
+    }
+  }
+
+  void tokenAfterBody(JsValue token) {
+    this.insertionMode = IM_IN_BODY;
+    this.modeInBody(token);
+  }
+
+  void startTagInFrameset(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_HTML) {
+      this.startTagInBody(token);
+    } else if (id == TAG_FRAMESET) {
+      this.insertElement(token, NS_HTML);
+    } else if (id == TAG_FRAME) {
+      this.appendElement(token, NS_HTML);
+      ack(token);
+    } else if (id == TAG_NOFRAMES) {
+      this.startTagInHead(token);
+    }
+  }
+
+  void endTagInFrameset(JsValue token) {
+    if (tokId(token) == TAG_FRAMESET && !this.openElements.isRootHtmlElementCurrent()) {
+      this.openElements.pop();
+      if ((isUndef(this.fragmentContext) || isNullish(this.fragmentContext)) && this.openElements.currentTagId != TAG_FRAMESET) {
+        this.insertionMode = IM_AFTER_FRAMESET;
+      }
+    }
+  }
+
+  void startTagAfterFrameset(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_HTML) {
+      this.startTagInBody(token);
+    } else if (id == TAG_NOFRAMES) {
+      this.startTagInHead(token);
+    }
+  }
+
+  void endTagAfterFrameset(JsValue token) {
+    if (tokId(token) == TAG_HTML) {
+      this.insertionMode = IM_AFTER_AFTER_FRAMESET;
+    }
+  }
+
+  void startTagAfterAfterBody(JsValue token) {
+    if (tokId(token) == TAG_HTML) {
+      this.startTagInBody(token);
+    } else {
+      this.tokenAfterAfterBody(token);
+    }
+  }
+
+  void tokenAfterAfterBody(JsValue token) {
+    this.insertionMode = IM_IN_BODY;
+    this.modeInBody(token);
+  }
+
+  void startTagAfterAfterFrameset(JsValue token) {
+    int id = tokId(token);
+    if (id == TAG_HTML) {
+      this.startTagInBody(token);
+    } else if (id == TAG_NOFRAMES) {
+      this.startTagInHead(token);
+    }
+  }
+
+  void nullCharacterInForeignContent(JsValue token) {
+    JS.set(token, "chars", REPLACEMENT);
+    this.insertCharacters(token);
+  }
+
+  void characterInForeignContent(JsValue token) {
+    this.insertCharacters(token);
+    this.framesetOk = false;
+  }
+
+  void popUntilHtmlOrIntegrationPoint() {
+    while (getNamespaceURI(this.openElements.current) != NS_HTML && !this.isIntegrationPt(this.openElements.currentTagId, this.openElements.current, NULL)) {
+      this.openElements.pop();
+    }
+  }
+
+  void startTagInForeignContent(JsValue token) {
+    if (causesExit(token)) {
+      this.popUntilHtmlOrIntegrationPoint();
+      this.startTagOutsideForeignContent(token);
+      return;
+    }
+    JsValue current = this.getAdjustedCurrentElement();
+    string currentNs = getNamespaceURI(current);
+    if (currentNs == NS_MATHML) {
+      adjustTokenMathMLAttrs(token);
+    } else if (currentNs == NS_SVG) {
+      adjustTokenSVGTagName(token);
+      adjustTokenSVGAttrs(token);
+    }
+    adjustTokenXMLAttrs(token);
+    if (isSelfClosing(token)) {
+      this.appendElement(token, currentNs);
+    } else {
+      this.insertElement(token, currentNs);
+    }
+    ack(token);
+  }
+
+  void endTagInForeignContent(JsValue token) {
+    if (tokId(token) == TAG_P || tokId(token) == TAG_BR) {
+      this.popUntilHtmlOrIntegrationPoint();
+      this.endTagOutsideForeignContent(token);
+      return;
+    }
+    int i = this.openElements.stackTop;
+    while (i > 0) {
+      JsValue element = this.openElements.itemAt(i);
+      if (getNamespaceURI(element) == NS_HTML) {
+        this.endTagOutsideForeignContent(token);
+        return;
+      }
+      string tagName = getTagName(element);
+      if (tagName.toLowerCase() == tokName(token)) {
+        JS.set(token, "tagName", tagName);
+        this.openElements.shortenToLength(i);
+        return;
+      }
+      i = i - 1;
+    }
+  }
+}
+
+export JsValue parseHtmlDocument(JsValue html, JsValue options) {
+  Parser parser = new Parser(options, NULL, NULL, NULL);
+  parser.tokenizer.write(asHtml(html), true);
+  return parser.document;
+}
+
+export JsValue parseHtmlFragment(JsValue html, JsValue options) {
+  JsValue fragmentContext = createElement("template", NS_HTML, JS.array());
+  JsValue documentMock = createElement("documentmock", NS_HTML, JS.array());
+  Parser parser = new Parser(options, documentMock, fragmentContext, NULL);
+  if (parser.fragmentContextID == TAG_TEMPLATE) {
+    JS.invoke(parser.tmplInsertionModeStack, "unshift", IM_IN_TEMPLATE);
+  }
+  parser.initTokenizerForFragmentParsing();
+  parser.insertFakeRootElement();
+  parser.resetInsertionMode();
+  parser.findFormInFragmentContext();
+  parser.tokenizer.write(asHtml(html), true);
+  return parser.getFragment();
+}
+
