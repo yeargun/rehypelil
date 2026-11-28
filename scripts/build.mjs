@@ -4,9 +4,6 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  readFileSync,
-  unlinkSync,
-  writeFileSync,
 } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -53,23 +50,6 @@ function compileLil(compiler, configName, outputName) {
   ])
 }
 
-async function bundleParse5Host() {
-  await esbuild({
-    absWorkingDir: root,
-    entryPoints: [resolve(root, "src", "parse5-host.js")],
-    outfile: resolve(dist, "parse5-host.js"),
-    bundle: true,
-    format: "esm",
-    platform: "neutral",
-    legalComments: "none",
-    minifyWhitespace: false,
-    minifyIdentifiers: false,
-    minifySyntax: false,
-    logLevel: "error",
-  })
-  copyFileSync(resolve(root, "src", "errors-host.js"), resolve(dist, "errors-host.js"))
-}
-
 async function bundleCompiled(entryName, outfile, format, extra) {
   await esbuild({
     absWorkingDir: dist,
@@ -97,7 +77,6 @@ async function compileIfRequested() {
     throw new Error("LilScript compiler not found. Set LILSCRIPT_COMPILER or build lilscript.")
   }
   mkdirSync(dist, { recursive: true })
-  await bundleParse5Host()
   compileLil(compiler, "lilscript.toml", `${file}.raw.js`)
   compileLil(compiler, "lilscript.closed.toml", `${file}.closed.js`)
 }
@@ -110,21 +89,7 @@ if (!existsSync(rawPath)) {
   throw new Error(`dist/${file}.raw.js is missing. Run with --compile after building LilScript.`)
 }
 
-if (!existsSync(resolve(dist, "parse5-host.js"))) {
-  await bundleParse5Host()
-}
-
 await bundleCompiled(`${file}.raw.js`, resolve(dist, `${file}.esm.js`), "esm")
-
-const closedPath = resolve(dist, `${file}.closed.js`)
-if (existsSync(closedPath) && readFileSync(closedPath, "utf8").includes("parse5-host.js")) {
-  const closedBundled = resolve(dist, `${file}.closed.bundled.js`)
-  await bundleCompiled(`${file}.closed.js`, closedBundled, "esm", { banner: undefined })
-  writeFileSync(closedPath, `${banner}${readFileSync(closedBundled, "utf8").trimEnd()}\n`)
-  try {
-    unlinkSync(closedBundled)
-  } catch {}
-}
 
 await bundleCompiled(`${file}.esm.js`, resolve(dist, `${file}.cjs`), "cjs")
 
